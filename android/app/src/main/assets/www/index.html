@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Nuss-Hüpfer</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1b2440;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+canvas{display:block;width:100vw;height:100vh}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+"use strict";
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+const H = 540;
+let W = 960, scale = 1;
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = Math.round(innerWidth * dpr);
+  cv.height = Math.round(innerHeight * dpr);
+  scale = cv.height / H;
+  W = cv.width / scale;
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- Speicher ----------
+let best = 0, muted = false;
+try { best = +localStorage.getItem('nuss_best') || 0; muted = localStorage.getItem('nuss_mute') === '1'; } catch (e) {}
+function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+
+// ---------- Töne ----------
+let AC = null;
+function tone(type, f1, f2, dur, vol, delay) {
+  if (muted) return;
+  if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; } }
+  if (AC.state === 'suspended') AC.resume();
+  const t = AC.currentTime + (delay || 0);
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.connect(g); g.connect(AC.destination);
+  o.frequency.setValueAtTime(f1, t);
+  o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.start(t); o.stop(t + dur + 0.02);
+}
+const SND = {
+  jump:  () => tone('square', 330, 660, 0.14, 0.06),
+  jump2: () => tone('square', 500, 1000, 0.14, 0.06),
+  land:  () => tone('sine', 170, 60, 0.09, 0.12),
+  star:  () => { tone('triangle', 880, 900, 0.08, 0.12); tone('triangle', 1320, 1340, 0.18, 0.12, 0.07); },
+  boing: () => tone('sine', 200, 700, 0.25, 0.15),
+  hurt:  () => tone('sawtooth', 320, 80, 0.4, 0.08),
+  over:  () => { tone('triangle', 520, 500, 0.2, 0.1); tone('triangle', 390, 380, 0.2, 0.1, 0.2); tone('triangle', 260, 250, 0.4, 0.1, 0.4); },
+  cheer: () => { tone('triangle', 520, 530, 0.1, 0.1); tone('triangle', 660, 670, 0.1, 0.1, 0.1); tone('triangle', 780, 800, 0.25, 0.1, 0.2); }
+};
+
+// ---------- Physik ----------
+const GRAV = 2000, JV = 760, JV2 = 680, R = 26;
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+let state = 'menu', overT = 0;
+let nut, belts, stars, boxes, parts, camX, dist, starCount, lives, t = 0, inv, msg, msgT, lastBelt, speedBase, shake, jumpBuf, nextCheer;
+
+function level() { return Math.min(1, dist / 8000); }
+
+function reset() {
+  belts = []; stars = []; boxes = []; parts = [];
+  camX = 0; dist = 0; starCount = 0; lives = 3; inv = 0; msg = ''; msgT = 0; shake = 0; jumpBuf = 0; nextCheer = 100;
+  const b0 = { x: -300, w: 1000, y: 400, s: 50 };
+  belts.push(b0); lastBelt = b0;
+  nut = { x: 140, y: b0.y - R, vx: 0, vy: 0, ground: b0, jumps: 0, coyote: 0, rot: 0, sq: 1, blink: 0 };
+  speedBase = 230;
+  while (lastBelt.x + lastBelt.w < camX + W + 800) genBelt();
+}
+
+function genBelt() {
+  const d = level(), p = lastBelt;
+  const vxEst = Math.max(150, speedBase + p.s);
+  const gap = rnd(60, vxEst * (0.45 + 0.35 * d));
+  let y = p.y + rnd(-95, 95);
+  y = Math.max(240, Math.min(470, y));
+  if (p.y - y > 105) y = p.y - 105;
+  const w = rnd(280, 560 - 160 * d);
+  let s;
+  const r = Math.random();
+  if (r < 0.55) s = rnd(30, 80);                       // normal (grün)
+  else if (r < 0.55 + 0.15 + 0.15 * d) s = -rnd(40, 80); // rückwärts (rot)
+  else s = rnd(110, 160);                              // schnell (orange)
+  const b = { x: p.x + p.w + gap, w, y, s };
+  belts.push(b); lastBelt = b;
+
+  // Sterne auf dem Band
+  if (Math.random() < 0.75) {
+    const n = 3 + (Math.random() * 3 | 0), arc = Math.random() < 0.5;
+    const step = Math.min(60, (w - 80) / n);
+    for (let i = 0; i < n; i++) {
+      stars.push({ x: b.x + 50 + i * step, y: b.y - 60 - (arc ? Math.sin(i / (n - 1) * Math.PI) * 80 : 0), ph: Math.random() * 6 });
+    }
+  }
+  // Stern über der Lücke
+  if (Math.random() < 0.45) stars.push({ x: b.x - gap / 2, y: Math.min(p.y, b.y) - 120, ph: 0 });
+  // Kiste
+  if (dist > 600 && w > 320 && Math.random() < 0.25 + 0.35 * d) {
+    const sz = 44;
+    boxes.push({ belt: b, x: b.x + rnd(160, w - 60), y: b.y - sz, sz, vy: 0, on: true });
+  }
+}
+
+function addParts(x, y, n, col, spd, up) {
+  for (let i = 0; i < n; i++) {
+    const a = up ? rnd(Math.PI * 1.1, Math.PI * 1.9) : rnd(0, Math.PI * 2);
+    const v = rnd(spd * 0.4, spd);
+    parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: rnd(0.4, 0.8), max: 0.8, col, r: rnd(3, 6) });
+  }
+}
+
+function say(m) { msg = m; msgT = 1.6; }
+
+function tryJump() {
+  const n = nut;
+  if (n.ground || n.coyote > 0) {
+    n.vy = -JV; n.ground = null; n.jumps = 1; n.coyote = 0; n.sq = 1.3; jumpBuf = 0;
+    SND.jump(); addParts(n.x, n.y + R, 5, '#d9c7a3', 120, true);
+  } else if (n.jumps < 2) {
+    n.vy = -JV2; n.jumps = 2; n.sq = 1.3; jumpBuf = 0;
+    SND.jump2(); addParts(n.x, n.y + R * 0.6, 10, '#ffffff', 160, false);
+  }
+}
+
+function hurt() {
+  lives--; inv = 1.8; shake = 0.35; SND.hurt();
+  if (navigator.vibrate) try { navigator.vibrate(120); } catch (e) {}
+  if (lives <= 0) { gameOver(); return true; }
+  say('Autsch!');
+  return false;
+}
+
+function gameOver() {
+  state = 'over'; overT = 0; SND.over();
+  const m = Math.floor(dist / 50);
+  if (m > best) { best = m; store('nuss_best', best); }
+}
+
+function respawn() {
+  let tb = null;
+  for (const b of belts) if (b.x + b.w > nut.x + 60) { tb = b; break; }
+  if (!tb) tb = lastBelt;
+  nut.x = Math.max(tb.x + 40, Math.min(nut.x, tb.x + tb.w - 80));
+  nut.y = tb.y - 220; nut.vy = 0; nut.vx = speedBase; nut.ground = null; nut.jumps = 1;
+  say('Hoppla!');
+}
+
+function update(dt) {
+  t += dt;
+  if (msgT > 0) msgT -= dt;
+  if (shake > 0) shake -= dt;
+  for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 900 * dt; p.life -= dt; }
+  parts = parts.filter(p => p.life > 0);
+  if (state !== 'play') { if (state === 'over') overT += dt; return; }
+
+  const n = nut;
+  speedBase = 230 + 110 * level();
+  if (inv > 0) inv -= dt;
+
+  if (n.ground) {
+    const b = n.ground;
+    n.vx = speedBase + b.s; n.vy = 0; n.y = b.y - R;
+    if (n.x - R * 0.4 > b.x + b.w || n.x + R * 0.4 < b.x) { n.ground = null; n.coyote = 0.12; n.jumps = 0; }
+  } else {
+    n.vx += (speedBase - n.vx) * Math.min(1, dt * 0.7);
+    n.vy += GRAV * dt;
+    if (n.coyote > 0) n.coyote -= dt;
+    if (n.jumps === 0 && n.coyote <= 0) n.jumps = 1;
+  }
+  if (jumpBuf > 0) { jumpBuf -= dt; tryJump(); }
+
+  const oy = n.y;
+  n.x += n.vx * dt; n.y += n.vy * dt;
+
+  if (!n.ground && n.vy >= 0) {
+    for (const b of belts) {
+      if (n.x + R * 0.6 > b.x && n.x - R * 0.6 < b.x + b.w && oy + R <= b.y + 4 && n.y + R >= b.y) {
+        n.y = b.y - R; n.ground = b; n.jumps = 0; n.sq = 0.7; n.vy = 0;
+        SND.land(); addParts(n.x, b.y, 6, '#d9c7a3', 110, true);
+        break;
+      }
+    }
+  }
+
+  n.rot += n.vx * dt / R;
+  n.sq += (1 - n.sq) * Math.min(1, dt * 10);
+  n.blink -= dt; if (n.blink < -3) n.blink = 0.15;
+  dist = Math.max(dist, n.x - 140);
+
+  const m = Math.floor(dist / 50);
+  if (m >= nextCheer) { say(m + ' m – super!'); SND.cheer(); nextCheer += 100; }
+
+  // Kamera
+  const target = n.x - W * 0.3;
+  camX += (target - camX) * Math.min(1, dt * 8);
+
+  while (lastBelt.x + lastBelt.w < camX + W + 700) genBelt();
+  belts = belts.filter(b => b.x + b.w > camX - 400 || b === n.ground);
+
+  // Sterne
+  for (const s of stars) {
+    if (!s.got && Math.hypot(s.x - n.x, s.y - n.y) < R + 20) {
+      s.got = true; starCount++; SND.star(); addParts(s.x, s.y, 10, '#ffe14d', 200, false);
+    }
+  }
+  stars = stars.filter(s => !s.got && s.x > camX - 100);
+
+  // Kisten
+  for (const bx of boxes) {
+    if (bx.on) {
+      bx.x += bx.belt.s * dt;
+      if (bx.x - bx.sz / 2 > bx.belt.x + bx.belt.w || bx.x + bx.sz / 2 < bx.belt.x) bx.on = false;
+    } else { bx.vy += GRAV * dt; bx.y += bx.vy * dt; }
+    if (bx.dead) continue;
+    const half = bx.sz / 2, cx = bx.x, cy = bx.y + half;
+    const dx = Math.abs(n.x - cx), dy = n.y - cy;
+    if (dx < half + R - 6 && Math.abs(dy) < half + R - 6) {
+      if (n.vy > 0 && oy + R <= bx.y + 10) {
+        // Draufspringen: Kiste kaputt, Nuss hüpft
+        bx.dead = true; n.vy = -JV * 0.9; n.ground = null; n.jumps = 1; n.sq = 1.3;
+        starCount++; SND.boing(); addParts(cx, cy, 14, '#c8873a', 260, false); say('Boing!');
+      } else if (inv <= 0) {
+        bx.dead = true; addParts(cx, cy, 10, '#c8873a', 200, false);
+        n.vy = -450; n.ground = null; n.jumps = 1;
+        if (hurt()) return;
+      }
+    }
+  }
+  boxes = boxes.filter(b => !b.dead && b.y < H + 200 && b.x > camX - 200);
+
+  // Runtergefallen
+  if (n.y > H + 120) {
+    if (hurt()) return;
+    respawn();
+  }
+}
+
+// ---------- Zeichnen ----------
+function rrect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.arc(x + w - r, y + r, r, -Math.PI / 2, 0);
+  ctx.lineTo(x + w, y + h - r); ctx.arc(x + w - r, y + h - r, r, 0, Math.PI / 2);
+  ctx.lineTo(x + r, y + h); ctx.arc(x + r, y + h - r, r, Math.PI / 2, Math.PI);
+  ctx.lineTo(x, y + r); ctx.arc(x + r, y + r, r, Math.PI, Math.PI * 1.5);
+  ctx.closePath();
+}
+
+function gear(x, y, r, teeth, ang, col) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.fillStyle = col;
+  ctx.beginPath();
+  for (let i = 0; i < teeth * 2; i++) {
+    const a = i / (teeth * 2) * Math.PI * 2, rr = i % 2 ? r : r * 1.18;
+    const a2 = (i + 1) / (teeth * 2) * Math.PI * 2;
+    ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); ctx.lineTo(Math.cos(a2) * rr, Math.sin(a2) * rr);
+  }
+  ctx.closePath(); ctx.fill();
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.beginPath(); ctx.arc(0, 0, r * 0.35, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+const hash = i => { const s = Math.sin(i * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+
+function drawBackground() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#6ec3ff'); g.addColorStop(0.7, '#cdeeff'); g.addColorStop(1, '#e9f7ff');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+  // Wolken
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  const cOff = camX * 0.1;
+  for (let i = Math.floor(cOff / 400) - 1; i < Math.floor((cOff + W) / 400) + 2; i++) {
+    const x = i * 400 - cOff + hash(i) * 150, y = 50 + hash(i + 7) * 110, s = 0.7 + hash(i + 3) * 0.6;
+    ctx.beginPath();
+    ctx.arc(x, y, 30 * s, 0, 7); ctx.arc(x + 35 * s, y - 12 * s, 38 * s, 0, 7); ctx.arc(x + 75 * s, y, 28 * s, 0, 7);
+    ctx.fill();
+  }
+  // Hügel
+  const hOff = camX * 0.25;
+  ctx.fillStyle = '#9bd88a';
+  ctx.beginPath(); ctx.moveTo(0, H);
+  for (let x = 0; x <= W + 20; x += 20) ctx.lineTo(x, 390 + Math.sin((x + hOff) / 180) * 30 + Math.sin((x + hOff) / 77) * 12);
+  ctx.lineTo(W, H); ctx.fill();
+  // Zahnräder (Fabrik)
+  const gOff = camX * 0.4;
+  for (let i = Math.floor(gOff / 330) - 1; i < Math.floor((gOff + W) / 330) + 2; i++) {
+    if (hash(i + 11) < 0.35) continue;
+    const r = 35 + hash(i) * 45;
+    gear(i * 330 - gOff + hash(i + 5) * 120, 330 + hash(i + 2) * 120, r, 9 + (hash(i + 9) * 5 | 0), t * (hash(i) < 0.5 ? 0.6 : -0.6), 'rgba(90,120,150,0.35)');
+  }
+  // Abgrund-Nebel
+  const f = ctx.createLinearGradient(0, H - 90, 0, H);
+  f.addColorStop(0, 'rgba(40,60,110,0)'); f.addColorStop(1, 'rgba(40,60,110,0.55)');
+  ctx.fillStyle = f; ctx.fillRect(0, H - 90, W, 90);
+}
+
+function beltColor(s) { return s < 0 ? '#ff5a7a' : (s > 100 ? '#ffae1a' : '#4fd06a'); }
+
+function drawBelt(b) {
+  const x = b.x - camX, y = b.y, w = b.w, h = 28;
+  if (x > W + 50 || x + w < -50) return;
+  // Stützen
+  ctx.fillStyle = '#7b8494';
+  for (const lx of [x + 34, x + w - 48]) {
+    ctx.fillRect(lx, y + h - 4, 14, H - y);
+    ctx.fillStyle = '#6a7282'; ctx.fillRect(lx + 10, y + h - 4, 4, H - y); ctx.fillStyle = '#7b8494';
+  }
+  // Körper
+  ctx.fillStyle = '#353b48'; rrect(x, y, w, h, h / 2); ctx.fill();
+  // Pfeile (laufen mit)
+  ctx.save(); rrect(x + 4, y + 3, w - 8, h - 6, (h - 6) / 2); ctx.clip();
+  const col = beltColor(b.s), dir = b.s >= 0 ? 1 : -1;
+  const sp = 46, off = ((t * b.s) % sp + sp) % sp;
+  ctx.strokeStyle = col; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.globalAlpha = 0.85;
+  for (let px = x - sp + off; px < x + w + sp; px += sp) {
+    ctx.beginPath();
+    ctx.moveTo(px - 7 * dir, y + 7); ctx.lineTo(px + 5 * dir, y + h / 2); ctx.lineTo(px - 7 * dir, y + h - 7);
+    ctx.stroke();
+  }
+  ctx.restore();
+  // Rollen
+  const rollR = 8, ang = t * b.s / rollR;
+  for (const rx of [x + h / 2, x + w - h / 2]) {
+    ctx.fillStyle = '#c9ced8'; ctx.beginPath(); ctx.arc(rx, y + h / 2, rollR, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#5b6270'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(rx + Math.cos(ang) * rollR, y + h / 2 + Math.sin(ang) * rollR);
+    ctx.lineTo(rx - Math.cos(ang) * rollR, y + h / 2 - Math.sin(ang) * rollR); ctx.stroke();
+  }
+  // Oberkante
+  ctx.fillStyle = 'rgba(255,255,255,0.18)'; rrect(x + 6, y + 1, w - 12, 4, 2); ctx.fill();
+}
+
+function drawStar(x, y, r, rot) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r;
+    ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  ctx.closePath();
+  ctx.fillStyle = '#ffe14d'; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = '#e0a800'; ctx.stroke();
+  ctx.restore();
+}
+
+function drawBox(bx) {
+  const x = bx.x - camX - bx.sz / 2, y = bx.y, s = bx.sz;
+  ctx.fillStyle = '#c8873a'; ctx.fillRect(x, y, s, s);
+  ctx.strokeStyle = '#8a5520'; ctx.lineWidth = 4; ctx.strokeRect(x + 2, y + 2, s - 4, s - 4);
+  ctx.beginPath(); ctx.moveTo(x + 4, y + 4); ctx.lineTo(x + s - 4, y + s - 4);
+  ctx.moveTo(x + s - 4, y + 4); ctx.lineTo(x + 4, y + s - 4); ctx.stroke();
+}
+
+function drawNut(x, y, sq, rot, air, alpha) {
+  ctx.save(); ctx.globalAlpha = alpha;
+  ctx.translate(x, y + R); ctx.scale(1 + (1 - sq) * 0.6, sq); ctx.translate(0, -R);
+  // Schatten-Kontur
+  // Körper (dreht sich)
+  ctx.save(); ctx.rotate(rot);
+  const g = ctx.createRadialGradient(-8, -10, 4, 0, 0, R);
+  g.addColorStop(0, '#d08a4c'); g.addColorStop(1, '#8a4a1f');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, R, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#6b3814'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.strokeStyle = 'rgba(90,45,15,0.55)'; ctx.lineWidth = 2.5;
+  for (let i = -1; i <= 1; i++) {
+    ctx.beginPath(); ctx.ellipse(0, 0, R * (0.35 + Math.abs(i) * 0.3), R * 0.95, 0, 0, 7);
+    ctx.stroke();
+  }
+  ctx.restore();
+  // Gesicht (bleibt aufrecht)
+  const blink = nut && nut.blink > 0;
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.ellipse(4, -6, 7, blink ? 1.5 : 8, 0, 0, 7); ctx.ellipse(17, -6, 6, blink ? 1.5 : 8, 0, 0, 7); ctx.fill();
+  if (!blink) {
+    ctx.fillStyle = '#1d1d1d';
+    ctx.beginPath(); ctx.arc(6.5, -5 + (air ? -2 : 0), 3.5, 0, 7); ctx.arc(19, -5 + (air ? -2 : 0), 3, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(7.5, -7, 1.2, 0, 7); ctx.arc(20, -7, 1, 0, 7); ctx.fill();
+  }
+  ctx.strokeStyle = '#3b1a06'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+  if (air) { ctx.fillStyle = '#3b1a06'; ctx.beginPath(); ctx.ellipse(12, 9, 4, 5, 0, 0, 7); ctx.fill(); }
+  else { ctx.beginPath(); ctx.arc(11, 5, 7, 0.2, Math.PI - 0.4); ctx.stroke(); }
+  // Bäckchen
+  ctx.fillStyle = 'rgba(255,120,120,0.45)';
+  ctx.beginPath(); ctx.arc(-4, 5, 4, 0, 7); ctx.arc(24, 5, 3.5, 0, 7); ctx.fill();
+  ctx.restore();
+}
+
+function drawHeart(x, y, s, full) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.beginPath();
+  ctx.moveTo(0, 6); ctx.bezierCurveTo(-14, -4, -8, -16, 0, -8); ctx.bezierCurveTo(8, -16, 14, -4, 0, 6);
+  ctx.fillStyle = full ? '#ff4d6d' : 'rgba(0,0,0,0.2)'; ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = full ? '#c9184a' : 'rgba(0,0,0,0.25)'; ctx.stroke();
+  ctx.restore();
+}
+
+function text(s, x, y, size, col, align) {
+  ctx.font = '800 ' + size + 'px "Trebuchet MS", "Arial Rounded MT Bold", sans-serif';
+  ctx.textAlign = align || 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = size / 6; ctx.strokeStyle = 'rgba(20,30,60,0.85)'; ctx.lineJoin = 'round';
+  ctx.strokeText(s, x, y); ctx.fillStyle = col; ctx.fillText(s, x, y);
+}
+
+const MUTE = { r: 26 };
+function drawMute() {
+  const x = W - 44, y = 40;
+  ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.beginPath(); ctx.arc(x, y, MUTE.r, 0, 7); ctx.fill();
+  ctx.fillStyle = '#2a3a5c';
+  ctx.beginPath(); ctx.moveTo(x - 12, y - 6); ctx.lineTo(x - 5, y - 6); ctx.lineTo(x + 3, y - 13); ctx.lineTo(x + 3, y + 13); ctx.lineTo(x - 5, y + 6); ctx.lineTo(x - 12, y + 6); ctx.fill();
+  ctx.strokeStyle = '#2a3a5c'; ctx.lineWidth = 3;
+  if (muted) { ctx.beginPath(); ctx.moveTo(x + 8, y - 7); ctx.lineTo(x + 16, y + 7); ctx.moveTo(x + 16, y - 7); ctx.lineTo(x + 8, y + 7); ctx.stroke(); }
+  else { ctx.beginPath(); ctx.arc(x + 4, y, 9, -0.8, 0.8); ctx.stroke(); }
+}
+
+function draw() {
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  if (shake > 0) ctx.translate(rnd(-6, 6), rnd(-6, 6));
+  drawBackground();
+  for (const b of belts) drawBelt(b);
+  for (const s of stars) drawStar(s.x - camX, s.y + Math.sin(t * 3 + s.ph) * 5, 16, Math.sin(t * 2 + s.ph) * 0.25);
+  for (const bx of boxes) drawBox(bx);
+  for (const p of parts) {
+    ctx.globalAlpha = Math.max(0, p.life / p.max); ctx.fillStyle = p.col;
+    ctx.beginPath(); ctx.arc(p.x - camX, p.y, p.r, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  const flick = inv > 0 && Math.floor(t * 12) % 2 === 0 ? 0.35 : 1;
+  drawNut(nut.x - camX, nut.y, nut.sq, nut.rot, !nut.ground, flick);
+
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  if (state === 'play') {
+    for (let i = 0; i < 3; i++) drawHeart(34 + i * 40, 36, 1.4, i < lives);
+    drawStar(W / 2 - 70, 38, 16, 0);
+    text('' + starCount, W / 2 - 46, 40, 30, '#fff', 'left');
+    text(Math.floor(dist / 50) + ' m', W / 2 + 80, 40, 30, '#fff');
+    if (msgT > 0) {
+      const k = Math.min(1, msgT * 3);
+      ctx.globalAlpha = k; text(msg, W / 2, 150 - (1 - k) * 20, 54, '#ffe14d'); ctx.globalAlpha = 1;
+    }
+  }
+  drawMute();
+
+  if (state === 'menu') {
+    ctx.fillStyle = 'rgba(20,30,70,0.35)'; ctx.fillRect(0, 0, W, H);
+    text('Nuss-Hüpfer', W / 2, 120, 84, '#ffe14d');
+    text('Tippen = Springen', W / 2, 215, 34, '#fff');
+    text('Nochmal tippen in der Luft = Doppelsprung', W / 2, 258, 26, '#fff');
+    text('Auf Kisten springen = Boing!', W / 2, 296, 26, '#fff');
+    if (best > 0) text('Rekord: ' + best + ' m', W / 2, 348, 28, '#9df29d');
+    const p = 1 + Math.sin(t * 4) * 0.06;
+    ctx.save(); ctx.translate(W / 2, 455); ctx.scale(p, p); text('▶  Tippen zum Starten', 0, 0, 40, '#ffffff'); ctx.restore();
+  } else if (state === 'over') {
+    ctx.fillStyle = 'rgba(20,30,70,0.5)'; ctx.fillRect(0, 0, W, H);
+    const m = Math.floor(dist / 50);
+    text('Super gemacht!', W / 2, 120, 72, '#ffe14d');
+    text(m + ' m gerollt', W / 2, 215, 44, '#fff');
+    drawStar(W / 2 - 60, 280, 20, 0); text('× ' + starCount, W / 2 + 10, 282, 40, '#fff');
+    text(m >= best && m > 0 ? 'Neuer Rekord!' : 'Rekord: ' + best + ' m', W / 2, 350, 32, '#9df29d');
+    if (overT > 0.9) {
+      const p = 1 + Math.sin(t * 4) * 0.06;
+      ctx.save(); ctx.translate(W / 2, 450); ctx.scale(p, p); text('↻  Tippen für nochmal', 0, 0, 40, '#fff'); ctx.restore();
+    }
+  }
+}
+
+// ---------- Eingabe ----------
+function press(px, py) {
+  const x = px / scale, y = py / scale;
+  if (Math.hypot(x - (W - 44), y - 40) < MUTE.r + 10) {
+    muted = !muted; store('nuss_mute', muted ? '1' : '0'); return;
+  }
+  if (state === 'menu') { reset(); state = 'play'; SND.jump(); return; }
+  if (state === 'over') { if (overT > 0.9) { reset(); state = 'play'; } return; }
+  jumpBuf = 0.13;
+}
+cv.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const r = cv.getBoundingClientRect();
+  press((e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height);
+});
+addEventListener('keydown', e => {
+  if (e.repeat) return;
+  if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'Enter') { e.preventDefault(); press(cv.width / 2, cv.height / 2); }
+});
+
+// ---------- Schleife ----------
+let last = 0, paused = false;
+document.addEventListener('visibilitychange', () => { paused = document.hidden; last = 0; });
+function frame(ts) {
+  requestAnimationFrame(frame);
+  if (paused) return;
+  const dt = last ? Math.min(0.033, (ts - last) / 1000) : 0.016;
+  last = ts;
+  update(dt);
+  draw();
+}
+reset();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

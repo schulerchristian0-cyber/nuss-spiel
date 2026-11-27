@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application'
+}
+
+def runNr = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+def ks = rootProject.file('../signing/release.p12')
+
+android {
+    namespace 'ch.robobee.nussspiel'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'ch.robobee.nussspiel'
+        minSdk 24
+        targetSdk 34
+        versionCode runNr
+        versionName '1.0.' + runNr
+    }
+
+    signingConfigs {
+        fixed {
+            storeFile ks
+            storePassword 'android'
+            keyAlias 'app'
+            keyPassword 'android'
+            storeType 'pkcs12'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig ks.exists() ? signingConfigs.fixed : signingConfigs.debug
+        }
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
