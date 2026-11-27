@@ -1,8 +1,8 @@
-# Nuss-Hüpfer
+# Drachen-Flug
 
-Jump-and-Run für Kinder: Eine Nuss hüpft über Förderbänder.
+Jump-and-Run für Kinder: Ein rosa Drache hüpft und fliegt über Förderbänder.
 
 - Spiel: `android/app/src/main/assets/www/index.html`
-- APK: unter Releases (wird bei jedem Push per GitHub Actions gebaut)
+- APK: unter Releases (Build per GitHub Actions bei jedem Push)
 
-Bänder: grün = normal, orange = schnell, rot = rückwärts.
+Tippen = Springen, in der Luft tippen = Flügelschlag (bis 3×). Bänder: grün normal, orange schnell, rot rückwärts.

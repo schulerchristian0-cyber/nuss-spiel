@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>Nuss-Hüpfer</title>
+<title>Drachen-Flug</title>
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#1b2440;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 canvas{display:block;width:100vw;height:100vh}
@@ -73,7 +73,7 @@ function reset() {
   camX = 0; dist = 0; starCount = 0; lives = 3; inv = 0; msg = ''; msgT = 0; shake = 0; jumpBuf = 0; nextCheer = 100;
   const b0 = { x: -300, w: 1000, y: 400, s: 50 };
   belts.push(b0); lastBelt = b0;
-  nut = { x: 140, y: b0.y - R, vx: 0, vy: 0, ground: b0, jumps: 0, coyote: 0, rot: 0, sq: 1, blink: 0 };
+  nut = { x: 140, y: b0.y - R, vx: 0, vy: 0, ground: b0, jumps: 0, coyote: 0, rot: 0, sq: 1, blink: 0, flap: 0 };
   speedBase = 230;
   while (lastBelt.x + lastBelt.w < camX + W + 800) genBelt();
 }
@@ -125,10 +125,10 @@ function tryJump() {
   const n = nut;
   if (n.ground || n.coyote > 0) {
     n.vy = -JV; n.ground = null; n.jumps = 1; n.coyote = 0; n.sq = 1.3; jumpBuf = 0;
-    SND.jump(); addParts(n.x, n.y + R, 5, '#d9c7a3', 120, true);
-  } else if (n.jumps < 2) {
-    n.vy = -JV2; n.jumps = 2; n.sq = 1.3; jumpBuf = 0;
-    SND.jump2(); addParts(n.x, n.y + R * 0.6, 10, '#ffffff', 160, false);
+    SND.jump(); addParts(n.x, n.y + R, 5, '#ffc2dc', 120, true);
+  } else if (n.jumps < 4) {
+    n.vy = -JV2 * 0.85; n.jumps++; n.sq = 1.15; n.flap = 1; jumpBuf = 0;
+    SND.jump2(); addParts(n.x - 10, n.y, 8, '#ffc2dc', 160, false);
   }
 }
 
@@ -186,14 +186,15 @@ function update(dt) {
     for (const b of belts) {
       if (n.x + R * 0.6 > b.x && n.x - R * 0.6 < b.x + b.w && oy + R <= b.y + 4 && n.y + R >= b.y) {
         n.y = b.y - R; n.ground = b; n.jumps = 0; n.sq = 0.7; n.vy = 0;
-        SND.land(); addParts(n.x, b.y, 6, '#d9c7a3', 110, true);
+        SND.land(); addParts(n.x, b.y, 6, '#ffc2dc', 110, true);
         break;
       }
     }
   }
 
-  n.rot += n.vx * dt / R;
+  n.rot += n.vx * dt / 14;
   n.sq += (1 - n.sq) * Math.min(1, dt * 10);
+  if (n.flap > 0) n.flap = Math.max(0, n.flap - dt * 4);
   n.blink -= dt; if (n.blink < -3) n.blink = 0.15;
   dist = Math.max(dist, n.x - 140);
 
@@ -226,7 +227,7 @@ function update(dt) {
     const dx = Math.abs(n.x - cx), dy = n.y - cy;
     if (dx < half + R - 6 && Math.abs(dy) < half + R - 6) {
       if (n.vy > 0 && oy + R <= bx.y + 10) {
-        // Draufspringen: Kiste kaputt, Nuss hüpft
+        // Draufspringen: Kiste kaputt, Drache hüpft
         bx.dead = true; n.vy = -JV * 0.9; n.ground = null; n.jumps = 1; n.sq = 1.3;
         starCount++; SND.boing(); addParts(cx, cy, 14, '#c8873a', 260, false); say('Boing!');
       } else if (inv <= 0) {
@@ -362,38 +363,79 @@ function drawBox(bx) {
   ctx.moveTo(x + s - 4, y + 4); ctx.lineTo(x + 4, y + s - 4); ctx.stroke();
 }
 
-function drawNut(x, y, sq, rot, air, alpha) {
+function lobe(x, y, len, wid, ang) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+  ctx.beginPath(); ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(len * 0.5, -wid, len, -wid * 0.3);
+  ctx.quadraticCurveTo(len * 1.05, wid * 0.2, len * 0.8, wid * 0.4);
+  ctx.quadraticCurveTo(len * 0.4, wid * 0.7, 0, 0);
+  ctx.fill(); ctx.stroke(); ctx.restore();
+}
+const SCALES = [[-22,-6,'#5fd3d0',7],[-15,-11,'#ffffff',7],[-8,-14,'#ffc2dc',8],[-1,-15,'#5fd3d0',8],[6,-15,'#ffffff',7],[12,-13,'#5fd3d0',6],[-18,-2,'#ffc2dc',6],[-10,-6,'#ffffff',7],[-3,-8,'#5fd3d0',7],[4,-8,'#ffc2dc',6],[-26,0,'#ffffff',6]];
+function drawDragon(x, y, sq, tilt, air, alpha, flap, run) {
   ctx.save(); ctx.globalAlpha = alpha;
   ctx.translate(x, y + R); ctx.scale(1 + (1 - sq) * 0.6, sq); ctx.translate(0, -R);
-  // Schatten-Kontur
-  // Körper (dreht sich)
-  ctx.save(); ctx.rotate(rot);
-  const g = ctx.createRadialGradient(-8, -10, 4, 0, 0, R);
-  g.addColorStop(0, '#d08a4c'); g.addColorStop(1, '#8a4a1f');
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, R, 0, 7); ctx.fill();
-  ctx.strokeStyle = '#6b3814'; ctx.lineWidth = 3; ctx.stroke();
-  ctx.strokeStyle = 'rgba(90,45,15,0.55)'; ctx.lineWidth = 2.5;
-  for (let i = -1; i <= 1; i++) {
-    ctx.beginPath(); ctx.ellipse(0, 0, R * (0.35 + Math.abs(i) * 0.3), R * 0.95, 0, 0, 7);
-    ctx.stroke();
+  ctx.rotate(tilt);
+  const pink = '#f26aa9', dark = '#cf4b88';
+  const glueF = 'rgba(245,245,255,0.55)', glueS = 'rgba(180,185,210,0.9)';
+  // Schwanz
+  ctx.strokeStyle = pink; ctx.lineWidth = 11; ctx.lineCap = 'round';
+  const tw = Math.sin(t * 6) * 4;
+  ctx.beginPath(); ctx.moveTo(-14, 8); ctx.quadraticCurveTo(-34, 12 + tw * 0.5, -44, 0 + tw); ctx.stroke();
+  // Schwanzflosse (durchsichtig)
+  ctx.fillStyle = glueF; ctx.strokeStyle = glueS; ctx.lineWidth = 1.5;
+  for (let i = 0; i < 5; i++) lobe(-44, tw, 20 + (i % 2) * 6, 9, Math.PI + (i - 2) * 0.45 + Math.sin(t * 5 + i) * 0.08);
+  ctx.fillStyle = '#5fd3d0'; ctx.beginPath(); ctx.arc(-52, tw - 3, 3.5, 0, 7); ctx.arc(-50, tw + 7, 3, 0, 7); ctx.fill();
+  // Beine
+  ctx.fillStyle = dark;
+  const lp = air ? 0.6 : Math.sin(run) ;
+  for (const [lx, ph] of [[-12, 0], [10, Math.PI]]) {
+    ctx.save(); ctx.translate(lx, 16); ctx.rotate(air ? 0.5 : Math.sin(run + ph) * 0.6);
+    rrect(-4, 0, 8, 12, 4); ctx.fill(); ctx.restore();
   }
-  ctx.restore();
-  // Gesicht (bleibt aufrecht)
+  // hinterer Flügel
+  const wa = air ? -0.4 - Math.sin(t * 14) * 0.25 - flap * 0.9 : -0.15 + Math.sin(t * 3) * 0.05;
+  ctx.fillStyle = glueF; ctx.strokeStyle = glueS; ctx.lineWidth = 1.5;
+  for (let i = 0; i < 3; i++) lobe(-4, -10, 26 - i * 3, 9, -Math.PI * 0.75 + wa * 0.8 + i * 0.4);
+  // Körper
+  const g = ctx.createRadialGradient(-6, -4, 4, 0, 4, 28);
+  g.addColorStop(0, '#ff94c4'); g.addColorStop(1, pink);
+  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(-3, 4, 25, 16, 0, 0, 7); ctx.fill();
+  // Hals + Kopf
+  ctx.beginPath(); ctx.ellipse(14, -4, 10, 12, 0.5, 0, 7); ctx.fill();
+  ctx.fillStyle = pink;
+  ctx.beginPath(); ctx.ellipse(22, -12, 13, 11, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(34, -7, 11, 7.5, 0.15, 0, 7); ctx.fill();
+  ctx.fillStyle = dark; ctx.beginPath(); ctx.arc(41, -9, 1.6, 0, 7); ctx.arc(38, -10, 1.4, 0, 7); ctx.fill();
+  // Glitzer
+  ctx.fillStyle = '#2c3cb8';
+  for (const [gx, gy] of [[-16, 10], [2, 14], [12, 6], [28, -2], [-24, 6], [18, -18]]) { ctx.beginPath(); ctx.arc(gx, gy, 1.3, 0, 7); ctx.fill(); }
+  // Schuppen
+  for (const [sx, sy, c, r] of SCALES) {
+    ctx.fillStyle = c; ctx.beginPath();
+    ctx.moveTo(sx - r, sy + 2); ctx.lineTo(sx - r * 0.3, sy - r); ctx.lineTo(sx + r * 0.8, sy - r * 0.5); ctx.lineTo(sx + r, sy + r * 0.4); ctx.lineTo(sx, sy + r * 0.7);
+    ctx.closePath(); ctx.fill();
+  }
+  // Silber-Horn
+  ctx.fillStyle = '#dfe4ec'; ctx.strokeStyle = '#9aa3b2'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(16, -20); ctx.lineTo(19, -33); ctx.lineTo(23, -21); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.fillRect(18.5, -28, 1.5, 4);
+  // Auge
   const blink = nut && nut.blink > 0;
-  ctx.fillStyle = '#fff';
-  ctx.beginPath(); ctx.ellipse(4, -6, 7, blink ? 1.5 : 8, 0, 0, 7); ctx.ellipse(17, -6, 6, blink ? 1.5 : 8, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(27, -15, 5.5, blink ? 1.2 : 6.5, 0, 0, 7); ctx.fill();
   if (!blink) {
-    ctx.fillStyle = '#1d1d1d';
-    ctx.beginPath(); ctx.arc(6.5, -5 + (air ? -2 : 0), 3.5, 0, 7); ctx.arc(19, -5 + (air ? -2 : 0), 3, 0, 7); ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.arc(7.5, -7, 1.2, 0, 7); ctx.arc(20, -7, 1, 0, 7); ctx.fill();
+    ctx.fillStyle = '#1d1d1d'; ctx.beginPath(); ctx.arc(28.5, -14.5 + (air ? -1.5 : 0), 3, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(29.5, -16.5, 1.1, 0, 7); ctx.fill();
   }
-  ctx.strokeStyle = '#3b1a06'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
-  if (air) { ctx.fillStyle = '#3b1a06'; ctx.beginPath(); ctx.ellipse(12, 9, 4, 5, 0, 0, 7); ctx.fill(); }
-  else { ctx.beginPath(); ctx.arc(11, 5, 7, 0.2, Math.PI - 0.4); ctx.stroke(); }
-  // Bäckchen
-  ctx.fillStyle = 'rgba(255,120,120,0.45)';
-  ctx.beginPath(); ctx.arc(-4, 5, 4, 0, 7); ctx.arc(24, 5, 3.5, 0, 7); ctx.fill();
+  // Mund
+  ctx.strokeStyle = '#8a2357'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+  if (air) { ctx.fillStyle = '#8a2357'; ctx.beginPath(); ctx.ellipse(36, -1, 3, 2.5, 0, 0, 7); ctx.fill(); }
+  else { ctx.beginPath(); ctx.arc(34, -6, 6, 0.4, Math.PI - 0.9); ctx.stroke(); }
+  ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.arc(22, -6, 3.5, 0, 7); ctx.fill();
+  // vorderer Flügel
+  ctx.fillStyle = glueF; ctx.strokeStyle = glueS; ctx.lineWidth = 1.5;
+  for (let i = 0; i < 4; i++) lobe(0, -12, 30 - i * 3, 10, -Math.PI * 0.62 + wa + i * 0.38);
+  ctx.fillStyle = '#5fd3d0'; ctx.beginPath(); ctx.arc(-8 + Math.cos(-2 + wa) * 6, -26 + wa * 6, 3, 0, 7); ctx.fill();
   ctx.restore();
 }
 
@@ -437,7 +479,7 @@ function draw() {
   }
   ctx.globalAlpha = 1;
   const flick = inv > 0 && Math.floor(t * 12) % 2 === 0 ? 0.35 : 1;
-  drawNut(nut.x - camX, nut.y, nut.sq, nut.rot, !nut.ground, flick);
+  drawDragon(nut.x - camX, nut.y, nut.sq, Math.max(-0.35, Math.min(0.45, nut.vy / 1600)), !nut.ground, flick, nut.flap, nut.rot);
 
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   if (state === 'play') {
@@ -454,9 +496,9 @@ function draw() {
 
   if (state === 'menu') {
     ctx.fillStyle = 'rgba(20,30,70,0.35)'; ctx.fillRect(0, 0, W, H);
-    text('Nuss-Hüpfer', W / 2, 120, 84, '#ffe14d');
+    text('Drachen-Flug', W / 2, 120, 84, '#ffe14d');
     text('Tippen = Springen', W / 2, 215, 34, '#fff');
-    text('Nochmal tippen in der Luft = Doppelsprung', W / 2, 258, 26, '#fff');
+    text('In der Luft tippen = Flügelschlag (bis 3×)', W / 2, 258, 26, '#fff');
     text('Auf Kisten springen = Boing!', W / 2, 296, 26, '#fff');
     if (best > 0) text('Rekord: ' + best + ' m', W / 2, 348, 28, '#9df29d');
     const p = 1 + Math.sin(t * 4) * 0.06;
@@ -465,7 +507,7 @@ function draw() {
     ctx.fillStyle = 'rgba(20,30,70,0.5)'; ctx.fillRect(0, 0, W, H);
     const m = Math.floor(dist / 50);
     text('Super gemacht!', W / 2, 120, 72, '#ffe14d');
-    text(m + ' m gerollt', W / 2, 215, 44, '#fff');
+    text(m + ' m geflogen', W / 2, 215, 44, '#fff');
     drawStar(W / 2 - 60, 280, 20, 0); text('× ' + starCount, W / 2 + 10, 282, 40, '#fff');
     text(m >= best && m > 0 ? 'Neuer Rekord!' : 'Rekord: ' + best + ' m', W / 2, 350, 32, '#9df29d');
     if (overT > 0.9) {

@@ -31,13 +31,13 @@ jobs:
         working-directory: android
         run: gradle assembleRelease --no-daemon
       - name: APK bereitstellen
-        run: cp android/app/build/outputs/apk/release/app-release.apk nuss-huepfer.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk drachen-flug.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: nuss-huepfer
-          path: nuss-huepfer.apk
+          name: drachen-flug
+          path: drachen-flug.apk
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}
-          name: Nuss-Hüpfer Build ${{ github.run_number }}
-          files: nuss-huepfer.apk
+          name: Drachen-Flug Build ${{ github.run_number }}
+          files: drachen-flug.apk
