@@ -76,12 +76,13 @@ let ch = CHARS[0];
 try { const i = +localStorage.getItem('char_idx'); if (CHARS[i]) ch = CHARS[i]; } catch (e) {}
 
 let state = 'menu', overT = 0;
+let crushers = [], clouds = [], warned = {};
 let nut, belts, stars, boxes, parts, camX, dist, starCount, lives, t = 0, inv, msg, msgT, lastBelt, speedBase, shake, jumpBuf, nextCheer;
 
-function level() { return Math.min(1, dist / 8000); }
+function level() { return Math.min(1, dist / 15000); }
 
 function reset() {
-  belts = []; stars = []; boxes = []; parts = [];
+  belts = []; stars = []; boxes = []; parts = []; crushers = []; clouds = []; warned = {};
   camX = 0; dist = 0; starCount = 0; lives = ch.lives; inv = 0; msg = ''; msgT = 0; shake = 0; jumpBuf = 0; nextCheer = 100;
   const b0 = { x: -300, w: 1000, y: 400, s: 50 };
   belts.push(b0); lastBelt = b0;
@@ -116,12 +117,33 @@ function genBelt() {
   }
   // Stern über der Lücke
   if (Math.random() < 0.45) stars.push({ x: b.x - gap / 2, y: Math.min(p.y, b.y) - 120, ph: 0 });
-  // Kiste
-  if (dist > 600 && w > 320 && Math.random() < 0.25 + 0.35 * d) {
-    const sz = 44;
-    boxes.push({ belt: b, x: b.x + rnd(160, w - 60), y: b.y - sz, sz, vy: 0, on: true });
+  // Hindernisse: je weiter, desto mehr und neue Arten
+  const m = dist / 50, sz = 44, used = [];
+  if (m > 12 && w > 280) {
+    const pBox = Math.min(0.9, 0.3 + m / 400);
+    const maxN = m < 80 ? 1 : (m < 200 ? 2 : 3);
+    for (let i = 0; i < maxN; i++) {
+      if (Math.random() > pBox) continue;
+      const rx = rnd(150, w - 60);
+      if (used.some(u => Math.abs(u - rx) < 120)) continue;
+      used.push(rx);
+      const stack = m > 120 && Math.random() < Math.min(0.5, (m - 120) / 300) ? 2 : 1;
+      for (let k = 0; k < stack; k++) boxes.push({ belt: b, x: b.x + rx, y: b.y - sz * (k + 1), sz, vy: 0, on: true });
+    }
+  }
+  // Stampfer ab 150 m
+  if (m > 150 && w > 270 && Math.random() < Math.min(0.55, 0.2 + (m - 150) / 400)) {
+    let cx = 0;
+    for (let k = 0; k < 6 && !cx; k++) { const r = rnd(120, w - 80); if (!used.some(u => Math.abs(u - r) < 90)) cx = r; }
+    if (cx) crushers.push({ b, x: b.x + cx, ph: Math.random() * 6, sp: 1.5 + Math.min(1, (m - 150) / 400) });
+  }
+  // Gewitterwolken ab 250 m
+  if (m > 250 && Math.random() < Math.min(0.6, 0.2 + (m - 250) / 400)) {
+    clouds.push({ x: b.x + w * 0.5 + 300, y: rnd(150, Math.min(330, b.y - 90)), vx: -rnd(50, 110), ph: Math.random() * 6 });
   }
 }
+
+function crusherBottom(c) { const u = (Math.sin(t * c.sp + c.ph) + 1) / 2; return c.b.y - 4 - 150 * u; }
 
 function addParts(x, y, n, col, spd, up) {
   for (let i = 0; i < n; i++) {
@@ -258,6 +280,27 @@ function update(dt) {
   }
   boxes = boxes.filter(b => !b.dead && b.y < H + 200 && b.x > camX - 200);
 
+  // Warnungen für neue Hindernisse
+  const mm = Math.floor(dist / 50);
+  for (const [at, txt] of [[120, 'Kistentürme!'], [150, 'Achtung: Stampfer!'], [250, 'Achtung: Gewitterwolken!']]) {
+    if (mm >= at - 10 && !warned[at]) { warned[at] = 1; say(txt); }
+  }
+  // Stampfer
+  for (const c of crushers) {
+    const bot = crusherBottom(c);
+    if (Math.abs(n.x - c.x) < 30 + R - 6 && n.y - R < bot - 4 && n.y + R > bot - 34) {
+      if (ch.dodge) continue;
+      if (inv <= 0) { n.vx = -120; if (hurt()) return; }
+    }
+  }
+  crushers = crushers.filter(c => c.x > camX - 100);
+  // Gewitterwolken
+  for (const c of clouds) {
+    c.x += c.vx * dt; c.y += Math.sin(t * 2 + c.ph) * 20 * dt;
+    if (!ch.dodge && inv <= 0 && Math.hypot(n.x - c.x, n.y - c.y) < R + 24) { c.x -= 0; if (hurt()) return; }
+  }
+  clouds = clouds.filter(c => c.x > camX - 150);
+
   // Runtergefallen
   if (n.y > H + 120) {
     if (hurt()) return;
@@ -374,6 +417,33 @@ function drawStar(x, y, r, rot) {
   ctx.restore();
 }
 
+function drawCrusher(c) {
+  const x = c.x - camX, bot = crusherBottom(c);
+  if (x < -60 || x > W + 60) return;
+  ctx.fillStyle = '#8a93a3'; ctx.fillRect(x - 7, 0, 14, bot - 30);
+  ctx.fillStyle = '#5b6270'; ctx.fillRect(x - 3, 0, 4, bot - 30);
+  ctx.fillStyle = '#c0392b'; rrect(x - 30, bot - 34, 60, 34, 6); ctx.fill();
+  ctx.save(); rrect(x - 30, bot - 10, 60, 10, 3); ctx.clip();
+  ctx.fillStyle = '#ffd400'; ctx.fillRect(x - 30, bot - 10, 60, 10);
+  ctx.fillStyle = '#222'; for (let i = -40; i < 40; i += 12) { ctx.beginPath(); ctx.moveTo(x + i, bot); ctx.lineTo(x + i + 6, bot); ctx.lineTo(x + i + 12, bot - 10); ctx.lineTo(x + i + 6, bot - 10); ctx.fill(); }
+  ctx.restore();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x - 9, bot - 22, 5, 0, 7); ctx.arc(x + 9, bot - 22, 5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(x - 9, bot - 21, 2.5, 0, 7); ctx.arc(x + 9, bot - 21, 2.5, 0, 7); ctx.fill();
+}
+function drawCloud(c) {
+  const x = c.x - camX, y = c.y;
+  if (x < -80 || x > W + 80) return;
+  if (Math.sin(t * 9 + c.ph) > 0.6) {
+    ctx.fillStyle = '#ffe14d'; ctx.beginPath(); ctx.moveTo(x - 2, y + 14); ctx.lineTo(x + 8, y + 14); ctx.lineTo(x + 2, y + 28); ctx.lineTo(x + 10, y + 28); ctx.lineTo(x - 6, y + 50); ctx.lineTo(x - 1, y + 32); ctx.lineTo(x - 8, y + 32); ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = '#6b7385';
+  ctx.beginPath(); ctx.arc(x - 18, y + 2, 15, 0, 7); ctx.arc(x, y - 8, 20, 0, 7); ctx.arc(x + 19, y + 2, 15, 0, 7); ctx.rect(x - 18, y + 2, 37, 15); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x - 8, y - 2, 4.5, 0, 7); ctx.arc(x + 8, y - 2, 4.5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(x - 9, y - 1, 2.2, 0, 7); ctx.arc(x + 7, y - 1, 2.2, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#222'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x - 14, y - 10); ctx.lineTo(x - 4, y - 7); ctx.moveTo(x + 14, y - 10); ctx.lineTo(x + 4, y - 7); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y + 9, 5, Math.PI + 0.4, -0.4); ctx.stroke();
+}
 function drawBox(bx) {
   const x = bx.x - camX - bx.sz / 2, y = bx.y, s = bx.sz;
   ctx.fillStyle = '#c8873a'; ctx.fillRect(x, y, s, s);
@@ -729,6 +799,8 @@ function draw() {
   for (const b of belts) drawBelt(b);
   for (const s of stars) drawStar(s.x - camX, s.y + Math.sin(t * 3 + s.ph) * 5, 16, Math.sin(t * 2 + s.ph) * 0.25);
   for (const bx of boxes) drawBox(bx);
+  for (const c of crushers) drawCrusher(c);
+  for (const c of clouds) drawCloud(c);
   for (const p of parts) {
     ctx.globalAlpha = Math.max(0, p.life / p.max); ctx.fillStyle = p.col;
     ctx.beginPath(); ctx.arc(p.x - camX, p.y, p.r, 0, 7); ctx.fill();
