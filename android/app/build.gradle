@@ -32,7 +32,7 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig (ks != null && ks.exists()) ? signingConfigs.fixed : signingConfigs.debug
+            signingConfig((ks != null && ks.exists()) ? signingConfigs.fixed : signingConfigs.debug)
         }
     }
 
