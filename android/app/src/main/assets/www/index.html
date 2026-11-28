@@ -62,6 +62,18 @@ const SND = {
 // ---------- Physik ----------
 const GRAV = 2000, JV = 760, JV2 = 680, R = 26;
 const rnd = (a, b) => a + Math.random() * (b - a);
+// ---------- Figuren ----------
+const CHARS = [
+  { id: 'drache', name: 'Rosa Drache', info: ['Fliegt:', '3 Flügelschläge'], flaps: 3, jv: 1, spd: 1, lives: 3, grav: 1 },
+  { id: 'familie', name: 'Drachenfamilie', info: ['Schlau, weicht aus', '5 Drachen nacheinander'], flaps: 2, jv: 1, spd: 1, lives: 5, grav: 1, dodge: true },
+  { id: 'schwein', name: 'Schwein', info: ['Schlau: hüpft', 'sehr hoch'], flaps: 1, jv: 1.3, spd: 1, lives: 3, grav: 1 },
+  { id: 'delfin', name: 'Delfine', info: ['Haben', '5 Leben'], flaps: 2, jv: 1, spd: 1, lives: 5, grav: 1 },
+  { id: 'blume', name: 'Blume', info: ['Schneller als', 'alle anderen'], flaps: 2, jv: 1, spd: 1.25, lives: 3, grav: 1 },
+  { id: 'schmetterling', name: 'Schmetterling', info: ['Schwebt', 'langsam'], flaps: 3, jv: 0.85, spd: 1, lives: 3, grav: 0.62 },
+  { id: 'biene', name: 'Biene', info: ['Summt:', '5 Flügelschläge'], flaps: 5, jv: 1, spd: 1, lives: 3, grav: 1, flapK: 0.75 }
+];
+let ch = CHARS[0];
+try { const i = +localStorage.getItem('char_idx'); if (CHARS[i]) ch = CHARS[i]; } catch (e) {}
 
 let state = 'menu', overT = 0;
 let nut, belts, stars, boxes, parts, camX, dist, starCount, lives, t = 0, inv, msg, msgT, lastBelt, speedBase, shake, jumpBuf, nextCheer;
@@ -70,11 +82,11 @@ function level() { return Math.min(1, dist / 8000); }
 
 function reset() {
   belts = []; stars = []; boxes = []; parts = [];
-  camX = 0; dist = 0; starCount = 0; lives = 3; inv = 0; msg = ''; msgT = 0; shake = 0; jumpBuf = 0; nextCheer = 100;
+  camX = 0; dist = 0; starCount = 0; lives = ch.lives; inv = 0; msg = ''; msgT = 0; shake = 0; jumpBuf = 0; nextCheer = 100;
   const b0 = { x: -300, w: 1000, y: 400, s: 50 };
   belts.push(b0); lastBelt = b0;
   nut = { x: 140, y: b0.y - R, vx: 0, vy: 0, ground: b0, jumps: 0, coyote: 0, rot: 0, sq: 1, blink: 0, flap: 0 };
-  speedBase = 230;
+  speedBase = 230 * ch.spd;
   while (lastBelt.x + lastBelt.w < camX + W + 800) genBelt();
 }
 
@@ -124,10 +136,10 @@ function say(m) { msg = m; msgT = 1.6; }
 function tryJump() {
   const n = nut;
   if (n.ground || n.coyote > 0) {
-    n.vy = -JV; n.ground = null; n.jumps = 1; n.coyote = 0; n.sq = 1.3; jumpBuf = 0;
+    n.vy = -JV * ch.jv; n.ground = null; n.jumps = 1; n.coyote = 0; n.sq = 1.3; jumpBuf = 0;
     SND.jump(); addParts(n.x, n.y + R, 5, '#ffc2dc', 120, true);
-  } else if (n.jumps < 4) {
-    n.vy = -JV2 * 0.85; n.jumps++; n.sq = 1.15; n.flap = 1; jumpBuf = 0;
+  } else if (n.jumps < 1 + ch.flaps) {
+    n.vy = -JV2 * 0.85 * (ch.flapK || 1); n.jumps++; n.sq = 1.15; n.flap = 1; jumpBuf = 0;
     SND.jump2(); addParts(n.x - 10, n.y, 8, '#ffc2dc', 160, false);
   }
 }
@@ -136,7 +148,7 @@ function hurt() {
   lives--; inv = 1.8; shake = 0.35; SND.hurt();
   if (navigator.vibrate) try { navigator.vibrate(120); } catch (e) {}
   if (lives <= 0) { gameOver(); return true; }
-  say('Autsch!');
+  say(ch.id === 'familie' ? 'Der Nächste kommt!' : 'Autsch!');
   return false;
 }
 
@@ -152,7 +164,8 @@ function respawn() {
   if (!tb) tb = lastBelt;
   nut.x = Math.max(tb.x + 40, Math.min(nut.x, tb.x + tb.w - 80));
   nut.y = tb.y - 220; nut.vy = 0; nut.vx = speedBase; nut.ground = null; nut.jumps = 1;
-  say('Hoppla!');
+  if (ch.id === 'familie') { addParts(nut.x, nut.y, 18, FAM[famIdx()].w, 240, false); addParts(nut.x, nut.y, 10, '#ffffff', 200, false); SND.star(); }
+  else say('Hoppla!');
 }
 
 function update(dt) {
@@ -164,7 +177,7 @@ function update(dt) {
   if (state !== 'play') { if (state === 'over') overT += dt; return; }
 
   const n = nut;
-  speedBase = 230 + 110 * level();
+  speedBase = (230 + 110 * level()) * ch.spd;
   if (inv > 0) inv -= dt;
 
   if (n.ground) {
@@ -173,9 +186,15 @@ function update(dt) {
     if (n.x - R * 0.4 > b.x + b.w || n.x + R * 0.4 < b.x) { n.ground = null; n.coyote = 0.12; n.jumps = 0; }
   } else {
     n.vx += (speedBase - n.vx) * Math.min(1, dt * 0.7);
-    n.vy += GRAV * dt;
+    n.vy += GRAV * ch.grav * dt;
     if (n.coyote > 0) n.coyote -= dt;
     if (n.jumps === 0 && n.coyote <= 0) n.jumps = 1;
+  }
+  if (ch.dodge && n.ground) {
+    for (const bx of boxes) {
+      const d = bx.x - n.x;
+      if (!bx.dead && bx.on && bx.belt === n.ground && d > 30 && d < 100) { jumpBuf = 0.13; break; }
+    }
   }
   if (jumpBuf > 0) { jumpBuf -= dt; tryJump(); }
 
@@ -230,7 +249,7 @@ function update(dt) {
         // Draufspringen: Kiste kaputt, Drache hüpft
         bx.dead = true; n.vy = -JV * 0.9; n.ground = null; n.jumps = 1; n.sq = 1.3;
         starCount++; SND.boing(); addParts(cx, cy, 14, '#c8873a', 260, false); say('Boing!');
-      } else if (inv <= 0) {
+      } else if (inv <= 0 && !ch.dodge) {
         bx.dead = true; addParts(cx, cy, 10, '#c8873a', 200, false);
         n.vy = -450; n.ground = null; n.jumps = 1;
         if (hurt()) return;
@@ -439,6 +458,243 @@ function drawDragon(x, y, sq, tilt, air, alpha, flap, run) {
   ctx.restore();
 }
 
+function withBody(x, y, sq, tilt, alpha, fn) {
+  ctx.save(); ctx.globalAlpha = alpha;
+  ctx.translate(x, y + R); ctx.scale(1 + (1 - sq) * 0.6, sq); ctx.translate(0, -R);
+  ctx.rotate(tilt); fn(); ctx.restore();
+}
+function legs(col, air, run, y, pairs) {
+  ctx.fillStyle = col;
+  for (const [lx, ph] of pairs) {
+    ctx.save(); ctx.translate(lx, y); ctx.rotate(air ? 0.45 : Math.sin(run + ph) * 0.55);
+    rrect(-4, 0, 8, 11, 4); ctx.fill(); ctx.restore();
+  }
+}
+function eye(x, y, r, air) {
+  const blink = nut && nut.blink > 0;
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(x, y, r, blink ? 1.2 : r * 1.15, 0, 0, 7); ctx.fill();
+  if (blink) return;
+  ctx.fillStyle = '#1d1d1d'; ctx.beginPath(); ctx.arc(x + r * 0.3, y + (air ? -1.5 : 0), r * 0.55, 0, 7); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x + r * 0.45, y - r * 0.35, r * 0.2, 0, 7); ctx.fill();
+}
+
+// Schwein: rund, grau, rosa Bauch
+function bodyPig(air, flap, run) {
+  legs('#8f8f94', air, run, 18, [[-13, 0], [-3, 1.5], [9, Math.PI], [17, 4.5]]);
+  ctx.strokeStyle = '#f4a9a0'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(-33, 0, 5, Math.PI * 0.2, Math.PI * 1.7); ctx.stroke();
+  for (const [ex, a] of [[-8, -0.5], [14, 0.4]]) {
+    ctx.save(); ctx.translate(ex, -23); ctx.rotate(a + (air ? Math.sin(t * 12) * 0.2 : 0));
+    ctx.fillStyle = '#bfc0c4'; ctx.beginPath(); ctx.ellipse(0, -4, 6, 9, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#f9cdc6'; ctx.beginPath(); ctx.ellipse(0, -3, 3.5, 6, 0, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+  const g = ctx.createRadialGradient(-8, -10, 4, 0, 0, 32);
+  g.addColorStop(0, '#dedee2'); g.addColorStop(1, '#b4b4ba');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 0, 30, 26, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#fbd9d3'; ctx.beginPath(); ctx.ellipse(-1, 11, 18, 11, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#fbd9d3'; ctx.strokeStyle = '#f0b6ad'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.ellipse(13, -4, 9, 6.5, 0, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#e07f7f'; ctx.beginPath(); ctx.ellipse(10, -4, 1.4, 2, 0, 0, 7); ctx.ellipse(16, -4, 1.4, 2, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#1d1d1d';
+  const blink = nut && nut.blink > 0;
+  if (blink) { ctx.fillRect(-1, -12, 7, 2); ctx.fillRect(22, -12, 6, 2); }
+  else { ctx.beginPath(); ctx.arc(2, -11, 3.3, 0, 7); ctx.arc(25, -11, 3, 0, 7); ctx.fill(); }
+  if (air) { ctx.fillStyle = '#b0505a'; ctx.beginPath(); ctx.ellipse(13, 6, 3, 3.5, 0, 0, 7); ctx.fill(); }
+}
+
+// Drachenfamilie (nach der Kinderzeichnung): gelb-roter Drache mit blauem Umriss, rosa Flügel, lila Kamm + Baby
+const FAM = [
+  { b: '#f2d33a', p: '#d9304f', o: '#2b3fb3', w: '#f08a9a', c: '#7a2a9a' },
+  { b: '#fff6c8', p: '#f2d33a', o: '#1f4fc0', w: '#f7e27a', c: '#1f4fc0' },
+  { b: '#ffe0e6', p: '#f2d33a', o: '#e0405a', w: '#f9b0c0', c: '#f2d33a' },
+  { b: '#f2d33a', p: '#e0405a', o: '#d02848', w: '#f28aa0', c: '#d02848' },
+  { b: '#ffd0dc', p: '#f08a9a', o: '#c03060', w: '#ffe680', c: '#9a3ab0' }
+];
+function famIdx() { return (state === 'play' || state === 'over') && ch.id === 'familie' ? Math.min(4, Math.max(0, ch.lives - lives)) : 0; }
+function famDragon(air, flap, run, v) {
+  const P = FAM[v || 0], O = P.o;
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.strokeStyle = O; ctx.lineWidth = 9;
+  ctx.beginPath(); ctx.moveTo(-14, 8); ctx.quadraticCurveTo(-28, 18, -40, 12 + Math.sin(t * 6) * 3); ctx.stroke();
+  ctx.strokeStyle = P.b; ctx.lineWidth = 5; ctx.stroke();
+  ctx.fillStyle = P.w; ctx.strokeStyle = O; ctx.lineWidth = 1.8;
+  ctx.save(); ctx.translate(-41, 12 + Math.sin(t * 6) * 3);
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-8, -9); ctx.lineTo(-8, -3); ctx.lineTo(-15, -4); ctx.lineTo(-10, 2); ctx.lineTo(-15, 8); ctx.lineTo(-6, 6); ctx.lineTo(-4, 12); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
+  ctx.strokeStyle = O; ctx.lineWidth = 2.5;
+  for (const [lx, ph] of [[-10, 0], [6, Math.PI]]) {
+    const a = air ? 0.5 : Math.sin(run + ph) * 0.6;
+    ctx.beginPath(); ctx.moveTo(lx, 14); ctx.lineTo(lx + Math.sin(a) * 12, 14 + Math.cos(a) * 12); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(lx + Math.sin(a) * 12 - 3, 14 + Math.cos(a) * 12); ctx.lineTo(lx + Math.sin(a) * 12 + 5, 14 + Math.cos(a) * 12); ctx.stroke();
+  }
+  const wa = air ? -Math.sin(t * 14) * 0.3 - flap * 0.8 : Math.sin(t * 3) * 0.05;
+  ctx.save(); ctx.translate(-6, -6); ctx.rotate(wa);
+  ctx.fillStyle = P.w; ctx.strokeStyle = O; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-30, -34); ctx.lineTo(-24, -30); ctx.lineTo(-20, -38); ctx.lineTo(-14, -30); ctx.lineTo(-8, -38); ctx.lineTo(-4, -28); ctx.lineTo(4, -32); ctx.lineTo(10, -6); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.lineWidth = 1.2; ctx.beginPath();
+  for (const [ex, ey] of [[-20, -32], [-10, -32], [0, -28]]) { ctx.moveTo(2, -2); ctx.lineTo(ex, ey); }
+  ctx.stroke(); ctx.restore();
+  ctx.fillStyle = P.b; ctx.strokeStyle = O; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(-22, 8); ctx.quadraticCurveTo(-18, -6, 2, -4); ctx.lineTo(12, -18); ctx.lineTo(20, -12); ctx.lineTo(12, 4); ctx.quadraticCurveTo(4, 18, -12, 16); ctx.quadraticCurveTo(-22, 16, -22, 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = P.p;
+  ctx.beginPath(); ctx.ellipse(-8, 6, 7, 4, 0.3, 0, 7); ctx.ellipse(6, -4, 3, 6, 0.6, 0, 7); ctx.fill();
+  ctx.fillStyle = P.c; ctx.strokeStyle = O; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(12, -20); ctx.lineTo(8, -32); ctx.lineTo(14, -26); ctx.lineTo(16, -36); ctx.lineTo(19, -26); ctx.lineTo(24, -30); ctx.lineTo(22, -20); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = P.b; ctx.strokeStyle = O; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.ellipse(21, -17, 11, 7, 0.15, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = P.p; ctx.beginPath(); ctx.ellipse(19, -14, 6, 3, 0.15, 0, 7); ctx.fill();
+  ctx.fillStyle = '#e0303a'; ctx.beginPath(); ctx.arc(23, -19, 3.2, 0, 7); ctx.fill();
+  ctx.fillStyle = O; ctx.beginPath(); ctx.arc(24, -19, 1.6, 0, 7); ctx.fill();
+  if (flap > 0.2) {
+    ctx.fillStyle = 'rgba(150,40,170,0.8)'; ctx.beginPath(); ctx.moveTo(31, -16); ctx.lineTo(46, -22); ctx.lineTo(42, -15); ctx.lineTo(48, -10); ctx.closePath(); ctx.fill();
+  }
+}
+function bodyFamily(air, flap, run) {
+  const v = famIdx();
+  if (v < 4) { ctx.save(); ctx.translate(-46, 14 + Math.sin(t * 9) * 3); ctx.scale(0.45, 0.45); famDragon(air, flap, run + 1, v + 1); ctx.restore(); }
+  famDragon(air, flap, run, v);
+}
+
+// Delfine: grosser und kleiner Delfin
+function dolphin(air, flap) {
+  const tw = Math.sin(t * 7) * 0.25;
+  ctx.fillStyle = '#7f8f9c';
+  ctx.save(); ctx.translate(-30, 2); ctx.rotate(tw);
+  ctx.beginPath(); ctx.moveTo(4, 0); ctx.quadraticCurveTo(-8, -6, -16, -12); ctx.quadraticCurveTo(-12, 0, -16, 12); ctx.quadraticCurveTo(-8, 6, 4, 0); ctx.fill();
+  ctx.restore();
+  ctx.beginPath(); ctx.moveTo(-6, -12); ctx.quadraticCurveTo(2, -28, 10, -26); ctx.quadraticCurveTo(4, -20, 8, -12); ctx.fill();
+  const g = ctx.createLinearGradient(0, -16, 0, 14);
+  g.addColorStop(0, '#6f8190'); g.addColorStop(1, '#a9b6c0');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.moveTo(-32, 2); ctx.quadraticCurveTo(-10, -18, 18, -12); ctx.quadraticCurveTo(28, -10, 30, -4); ctx.lineTo(42, -2); ctx.quadraticCurveTo(44, 2, 40, 3); ctx.lineTo(28, 4); ctx.quadraticCurveTo(10, 16, -14, 10); ctx.quadraticCurveTo(-26, 8, -32, 2); ctx.fill();
+  ctx.fillStyle = '#e3e8ec'; ctx.beginPath(); ctx.moveTo(-18, 8); ctx.quadraticCurveTo(6, 14, 26, 4); ctx.quadraticCurveTo(6, 8, -18, 8); ctx.fill();
+  ctx.fillStyle = '#6f8190'; ctx.beginPath(); ctx.moveTo(4, 6); ctx.lineTo(-4, 18 + (air ? -4 : 0)); ctx.lineTo(10, 9); ctx.fill();
+  ctx.strokeStyle = '#46525c'; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(40, 2); ctx.quadraticCurveTo(34, 5, 28, 3); ctx.stroke();
+  eye(21, -5, 3, air);
+}
+function bodyDolphins(air, flap, run) {
+  ctx.save(); ctx.translate(-40, 16 + Math.sin(t * 5 + 1) * 4); ctx.scale(0.55, 0.55); dolphin(air, flap); ctx.restore();
+  dolphin(air, flap);
+}
+
+// Blume: grüner Stiel (Seidentuch), lila Blüte, Blatt
+function bodyFlower(air, flap, run) {
+  legs('#3a9a2c', air, run * 1.3, 18, [[-6, 0], [6, Math.PI]]);
+  const la = air ? -0.6 - Math.sin(t * 14) * 0.3 - flap * 0.5 : -0.3 + Math.sin(t * 4) * 0.1;
+  ctx.save(); ctx.translate(-6, 0); ctx.rotate(la);
+  ctx.fillStyle = 'rgba(110,210,70,0.85)'; ctx.strokeStyle = '#3a9a2c'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-16, -16, -32, -6); ctx.quadraticCurveTo(-16, 6, 0, 0); ctx.fill(); ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = '#5cc93f'; rrect(-11, -8, 22, 28, 10); ctx.fill();
+  ctx.strokeStyle = '#3f9f2e'; ctx.lineWidth = 2;
+  for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(-10, -2 + i * 8); ctx.quadraticCurveTo(0, 2 + i * 8, 10, -4 + i * 8); ctx.stroke(); }
+  ctx.fillStyle = '#7a2fd0';
+  for (let i = 0; i < 7; i++) {
+    const a = i / 7 * Math.PI * 2 + Math.sin(t * 3) * 0.1;
+    ctx.beginPath(); ctx.ellipse(Math.cos(a) * 11, -22 + Math.sin(a) * 9, 9, 7, a, 0, 7); ctx.fill();
+  }
+  ctx.fillStyle = '#9246e6'; ctx.beginPath(); ctx.ellipse(0, -22, 13, 11, 0, 0, 7); ctx.fill();
+  eye(-1, -24, 3.6, air); eye(9, -24, 3.2, air);
+  ctx.strokeStyle = '#3c0f70'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(5, -19, 4, 0.3, Math.PI - 0.5); ctx.stroke();
+  if (!air && state === 'play') { ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 2; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(-22 - i * 4, -14 + i * 9); ctx.lineTo(-34 - i * 4, -14 + i * 9); ctx.stroke(); } }
+}
+
+// Schmetterling: gelber Körper, rosa + rotbraune Flügel mit schwarzem Rand
+function bodyButterfly(air, flap, run) {
+  const f = air ? 0.25 + 0.75 * Math.abs(Math.sin(t * (10 + flap * 10))) : 0.75 + Math.sin(t * 3) * 0.1;
+  ctx.lineWidth = 3; ctx.strokeStyle = '#1b1b1b'; ctx.lineJoin = 'round';
+  ctx.save(); ctx.scale(1, f);
+  ctx.fillStyle = '#c9506e'; ctx.beginPath(); ctx.moveTo(-2, -2); ctx.quadraticCurveTo(-26, -40, 2, -42); ctx.quadraticCurveTo(22, -40, 10, -2); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#b5401f'; ctx.beginPath(); ctx.moveTo(-4, 0); ctx.quadraticCurveTo(-34, -24, -26, -6); ctx.quadraticCurveTo(-18, 4, -4, 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = '#d8b43a'; ctx.beginPath(); ctx.ellipse(0, 4, 24, 7, 0, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#c2742c'; ctx.lineWidth = 2;
+  for (let i = -2; i <= 2; i++) { ctx.beginPath(); ctx.moveTo(i * 7, 0); ctx.lineTo(i * 7, 8); ctx.stroke(); }
+  ctx.fillStyle = '#d8b43a'; ctx.beginPath(); ctx.arc(26, 2, 8, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#1b1b1b'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(28, -5); ctx.lineTo(34, -20); ctx.moveTo(24, -5); ctx.lineTo(22, -21); ctx.stroke();
+  eye(29, 0, 2.6, air);
+  ctx.strokeStyle = '#6a3a10'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(29, 4, 3, 0.3, Math.PI - 0.6); ctx.stroke();
+  ctx.save(); ctx.scale(1, f);
+  ctx.globalAlpha *= 0.9; ctx.lineWidth = 3; ctx.strokeStyle = '#1b1b1b';
+  ctx.fillStyle = '#e0688a'; ctx.beginPath(); ctx.moveTo(2, -2); ctx.quadraticCurveTo(-8, -44, 18, -38); ctx.quadraticCurveTo(30, -30, 14, -2); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
+// Biene: gelbe Kapsel mit Streifen, hellblaue Flügel, Gänseblümchen
+function daisy(x, y, r) {
+  ctx.fillStyle = '#fff';
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * r, y + Math.sin(a) * r, r * 0.7, r * 0.45, a, 0, 7); ctx.fill(); }
+  ctx.fillStyle = '#f5d21f'; ctx.beginPath(); ctx.arc(x, y, r * 0.55, 0, 7); ctx.fill();
+}
+function bodyBee(air, flap, run) {
+  const wf = air ? Math.sin(t * 40) * 0.5 : Math.sin(t * 6) * 0.15;
+  ctx.fillStyle = 'rgba(150,200,240,0.9)';
+  for (const [wx, a] of [[-6, -0.5], [6, 0.3]]) { ctx.save(); ctx.translate(wx, -16); ctx.rotate(a + wf); ctx.beginPath(); ctx.ellipse(0, -10, 8, 13, 0, 0, 7); ctx.fill(); ctx.restore(); }
+  ctx.save(); rrect(-30, -17, 60, 34, 17); ctx.clip();
+  ctx.fillStyle = '#f5d21f'; ctx.fillRect(-30, -17, 60, 34);
+  ctx.fillStyle = '#2a2a2a'; for (const sx of [-24, -14, -4]) ctx.fillRect(sx, -17, 5, 34);
+  ctx.restore();
+  daisy(-9, 8, 3.2); daisy(-19, -6, 2.6);
+  ctx.strokeStyle = '#1b1b1b'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(18, -15); ctx.quadraticCurveTo(18, -28, 24, -30); ctx.moveTo(24, -14); ctx.quadraticCurveTo(28, -26, 34, -26); ctx.stroke();
+  ctx.fillStyle = '#1b1b1b'; ctx.beginPath(); ctx.arc(24, -30, 3, 0, 7); ctx.arc(34, -26, 3, 0, 7); ctx.fill();
+  const blink = nut && nut.blink > 0;
+  if (blink) { ctx.fillRect(10, -4, 6, 2); ctx.fillRect(21, -4, 6, 2); }
+  else { ctx.beginPath(); ctx.arc(13, -3, 3, 0, 7); ctx.arc(24, -3, 3, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(14, -4, 1, 0, 7); ctx.arc(25, -4, 1, 0, 7); ctx.fill(); }
+  ctx.fillStyle = 'rgba(255,140,150,0.7)'; ctx.beginPath(); ctx.ellipse(9, 4, 3, 2, 0, 0, 7); ctx.ellipse(28, 4, 3, 2, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#1b1b1b'; ctx.beginPath(); ctx.arc(18.5, 3, 3.5, 0, Math.PI); ctx.fill();
+  ctx.fillStyle = '#e0302a'; ctx.beginPath(); ctx.arc(18.5, 5, 2, 0, Math.PI); ctx.fill();
+}
+
+const BODIES = { familie: bodyFamily, schwein: bodyPig, delfin: bodyDolphins, blume: bodyFlower, schmetterling: bodyButterfly, biene: bodyBee };
+function drawPlayer(c, x, y, sq, tilt, air, alpha, flap, run) {
+  if (c.id === 'drache') { drawDragon(x, y, sq, tilt, air, alpha, flap, run); return; }
+  withBody(x, y, sq, tilt, alpha, () => BODIES[c.id](air, flap, run));
+}
+
+// Figurenauswahl
+function cardRects() {
+  const n = CHARS.length, cols = W >= 760 ? n : 4, rows = Math.ceil(n / cols);
+  const gap = 10, cw = Math.min(150, (W - 30 - gap * (cols - 1)) / cols), chh = rows === 1 ? 210 : 165;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const r = Math.floor(i / cols), c = i % cols, inRow = Math.min(cols, n - r * cols);
+    const x0 = (W - (inRow * cw + (inRow - 1) * gap)) / 2;
+    out.push({ x: x0 + c * (cw + gap), y: (rows === 1 ? 150 : 110) + r * (chh + gap), w: cw, h: chh });
+  }
+  return out;
+}
+function ptext(s, x, y, size, col, maxW) {
+  ctx.font = '800 ' + size + 'px "Trebuchet MS", sans-serif';
+  if (maxW) { const w = ctx.measureText(s).width; if (w > maxW) { size = size * maxW / w; ctx.font = '800 ' + size + 'px "Trebuchet MS", sans-serif'; } } ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = col; ctx.fillText(s, x, y);
+}
+function drawMenu() {
+  ctx.fillStyle = 'rgba(20,30,70,0.35)'; ctx.fillRect(0, 0, W, H);
+  const rs = cardRects(), one = rs[0].h > 180;
+  text('Drachen-Flug', W / 2, one ? 62 : 42, one ? 64 : 46, '#ffe14d');
+  text('Wähle deine Figur', W / 2, one ? 118 : 84, one ? 28 : 22, '#fff');
+  CHARS.forEach((c, i) => {
+    const r = rs[i], sel = c === ch, cx = r.x + r.w / 2;
+    ctx.fillStyle = sel ? '#fff6c2' : 'rgba(255,255,255,0.88)'; rrect(r.x, r.y, r.w, r.h, 16); ctx.fill();
+    ctx.lineWidth = sel ? 5 : 2; ctx.strokeStyle = sel ? '#ffb400' : 'rgba(40,60,110,0.4)'; ctx.stroke();
+    ptext(c.name, cx, r.y + 20, 17, '#22305a', r.w - 12);
+    const s = Math.min(1.2, r.w / 110);
+    ctx.save(); ctx.translate(cx, r.y + r.h * 0.5); ctx.scale(s, s);
+    drawPlayer(c, 0, -6, 1 + Math.sin(t * 4 + i) * 0.03, 0, false, 1, 0, t * 6);
+    ctx.restore();
+    ptext(c.info[0], cx, r.y + r.h - 34, 14, '#3a4a70', r.w - 10);
+    ptext(c.info[1], cx, r.y + r.h - 16, 14, '#3a4a70', r.w - 10);
+  });
+  if (best > 0) text('Rekord: ' + best + ' m', W / 2, H - 28, 24, '#9df29d');
+}
+const OTHER_BTN = () => ({ x: W / 2 - 130, y: 470, w: 260, h: 50 });
+
 function drawHeart(x, y, s, full) {
   ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
   ctx.beginPath();
@@ -479,11 +735,13 @@ function draw() {
   }
   ctx.globalAlpha = 1;
   const flick = inv > 0 && Math.floor(t * 12) % 2 === 0 ? 0.35 : 1;
-  drawDragon(nut.x - camX, nut.y, nut.sq, Math.max(-0.35, Math.min(0.45, nut.vy / 1600)), !nut.ground, flick, nut.flap, nut.rot);
+  drawPlayer(ch, nut.x - camX, nut.y, nut.sq, Math.max(-0.35, Math.min(0.45, nut.vy / 1600)), !nut.ground, flick, nut.flap, nut.rot);
 
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   if (state === 'play') {
-    for (let i = 0; i < 3; i++) drawHeart(34 + i * 40, 36, 1.4, i < lives);
+    if (ch.id === 'familie') {
+      for (let i = 0; i < lives; i++) { const v = ch.lives - lives + i; ctx.save(); ctx.translate(36 + i * 44, 40); ctx.scale(0.5, 0.5); famDragon(false, 0, t * 4 + i, v); ctx.restore(); }
+    } else for (let i = 0; i < ch.lives; i++) drawHeart(34 + i * 40, 36, 1.4, i < lives);
     drawStar(W / 2 - 70, 38, 16, 0);
     text('' + starCount, W / 2 - 46, 40, 30, '#fff', 'left');
     text(Math.floor(dist / 50) + ' m', W / 2 + 80, 40, 30, '#fff');
@@ -495,14 +753,7 @@ function draw() {
   drawMute();
 
   if (state === 'menu') {
-    ctx.fillStyle = 'rgba(20,30,70,0.35)'; ctx.fillRect(0, 0, W, H);
-    text('Drachen-Flug', W / 2, 120, 84, '#ffe14d');
-    text('Tippen = Springen', W / 2, 215, 34, '#fff');
-    text('In der Luft tippen = Flügelschlag (bis 3×)', W / 2, 258, 26, '#fff');
-    text('Auf Kisten springen = Boing!', W / 2, 296, 26, '#fff');
-    if (best > 0) text('Rekord: ' + best + ' m', W / 2, 348, 28, '#9df29d');
-    const p = 1 + Math.sin(t * 4) * 0.06;
-    ctx.save(); ctx.translate(W / 2, 455); ctx.scale(p, p); text('▶  Tippen zum Starten', 0, 0, 40, '#ffffff'); ctx.restore();
+    drawMenu();
   } else if (state === 'over') {
     ctx.fillStyle = 'rgba(20,30,70,0.5)'; ctx.fillRect(0, 0, W, H);
     const m = Math.floor(dist / 50);
@@ -512,7 +763,9 @@ function draw() {
     text(m >= best && m > 0 ? 'Neuer Rekord!' : 'Rekord: ' + best + ' m', W / 2, 350, 32, '#9df29d');
     if (overT > 0.9) {
       const p = 1 + Math.sin(t * 4) * 0.06;
-      ctx.save(); ctx.translate(W / 2, 450); ctx.scale(p, p); text('↻  Tippen für nochmal', 0, 0, 40, '#fff'); ctx.restore();
+      ctx.save(); ctx.translate(W / 2, 420); ctx.scale(p, p); text('↻  Tippen für nochmal', 0, 0, 38, '#fff'); ctx.restore();
+      const ob = OTHER_BTN(); ctx.fillStyle = 'rgba(255,255,255,0.9)'; rrect(ob.x, ob.y, ob.w, ob.h, 25); ctx.fill();
+      ptext('Andere Figur', W / 2, ob.y + ob.h / 2, 24, '#22305a');
     }
   }
 }
@@ -523,8 +776,16 @@ function press(px, py) {
   if (Math.hypot(x - (W - 44), y - 40) < MUTE.r + 10) {
     muted = !muted; store('nuss_mute', muted ? '1' : '0'); return;
   }
-  if (state === 'menu') { reset(); state = 'play'; SND.jump(); return; }
-  if (state === 'over') { if (overT > 0.9) { reset(); state = 'play'; } return; }
+  const inR = r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+  if (state === 'menu') {
+    const rs = cardRects();
+    for (let i = 0; i < rs.length; i++) if (inR(rs[i])) { ch = CHARS[i]; store('char_idx', i); reset(); state = 'play'; SND.jump(); return; }
+    return;
+  }
+  if (state === 'over') {
+    if (overT > 0.9) { if (inR(OTHER_BTN())) { state = 'menu'; reset(); } else { reset(); state = 'play'; } }
+    return;
+  }
   jumpBuf = 0.13;
 }
 cv.addEventListener('pointerdown', e => {
