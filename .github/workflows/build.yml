@@ -1,9 +1,15 @@
-name: Build APK
+name: APK + F-Droid-Repo
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: build-pages
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -16,17 +22,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Signaturschluessel (einmalig erzeugen und im Repo speichern)
+      - name: Schluessel entschluesseln
+        env:
+          KEYS_PASSWORD: ${{ secrets.KEYS_PASSWORD }}
         run: |
-          if [ ! -f signing/release.p12 ]; then
-            mkdir -p signing
-            keytool -genkeypair -keystore signing/release.p12 -storetype PKCS12 -storepass android -keypass android -alias app -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=App"
-            git config user.name "github-actions"
-            git config user.email "github-actions@users.noreply.github.com"
-            git add signing/release.p12
-            git commit -m "Signaturschluessel hinzugefuegt"
-            git push
-          fi
+          if [ -z "$KEYS_PASSWORD" ]; then echo "::error::Secret KEYS_PASSWORD fehlt (Settings > Secrets and variables > Actions)"; exit 1; fi
+          K="$RUNNER_TEMP/keys"; mkdir -p "$K"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in signing/keys.tar.enc -pass env:KEYS_PASSWORD | tar x -C "$K"
+          . "$K/keys.env"
+          echo "::add-mask::$APP_PW"; echo "::add-mask::$REPO_PW"
+          { echo "APP_KS=$K/app.p12"; echo "APP_PW=$APP_PW"; echo "REPO_PW=$REPO_PW"; } >> "$GITHUB_ENV"
       - name: APK bauen
         working-directory: android
         run: gradle assembleRelease --no-daemon
@@ -41,3 +46,31 @@ jobs:
           tag_name: apk-${{ github.run_number }}
           name: Drachen-Flug Build ${{ github.run_number }}
           files: drachen-flug.apk
+      - name: fdroidserver installieren
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq fdroidserver
+      - name: F-Droid-Repo erzeugen
+        working-directory: fdroid
+        run: |
+          cp "$RUNNER_TEMP/keys/repo.p12" .
+          { echo "keystorepass: '$REPO_PW'"; echo "keypass: '$REPO_PW'"; echo "sdk_path: $ANDROID_HOME"; } >> config.yml
+          chmod 600 config.yml
+          mkdir -p repo
+          cp ../drachen-flug.apk "repo/ch.robobee.nussspiel_${{ github.run_number }}.apk"
+          fdroid update --verbose
+          rm -f repo.p12
+          mkdir -p ../site/fdroid
+          cp -r repo ../site/fdroid/
+          cp site-index.html ../site/index.html
+          ls -la ../site/fdroid/repo
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.d.outputs.page_url }}
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4

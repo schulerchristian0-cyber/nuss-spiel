@@ -3,7 +3,9 @@ plugins {
 }
 
 def runNr = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
-def ks = rootProject.file('../signing/release.p12')
+def ksPath = System.getenv('APP_KS')
+def ksPw = System.getenv('APP_PW') ?: ''
+def ks = ksPath ? file(ksPath) : null
 
 android {
     namespace 'ch.robobee.nussspiel'
@@ -20,9 +22,9 @@ android {
     signingConfigs {
         fixed {
             storeFile ks
-            storePassword 'android'
+            storePassword ksPw
             keyAlias 'app'
-            keyPassword 'android'
+            keyPassword ksPw
             storeType 'pkcs12'
         }
     }
@@ -30,7 +32,7 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig ks.exists() ? signingConfigs.fixed : signingConfigs.debug
+            signingConfig (ks != null && ks.exists()) ? signingConfigs.fixed : signingConfigs.debug
         }
     }
 

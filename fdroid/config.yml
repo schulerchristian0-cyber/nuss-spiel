@@ -1,0 +1,9 @@
+repo_url: https://schulerchristian0-cyber.github.io/nuss-spiel/fdroid/repo
+repo_name: Drachen-Flug Repo
+repo_description: Eigenes F-Droid-Repo für Drachen-Flug.
+repo_icon: icon.png
+repo_keyalias: repokey
+keystore: repo.p12
+keystoretype: PKCS12
+keydname: CN=Drachen-Flug F-Droid Repo
+archive_older: 0
