@@ -4,19 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Drachen-Flug</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Drachen-Flug">
+<meta name="theme-color" content="#6ec3ff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
 <style>
+:root{--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px)}
 html,body{margin:0;height:100%;overflow:hidden;background:#1b2440;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
-canvas{display:block;width:100vw;height:100vh}
+canvas{display:block;width:100vw;height:100vh;height:100dvh}
+#probe{position:fixed;left:0;top:0;width:var(--sal);height:var(--sar);visibility:hidden;pointer-events:none}
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
+<canvas id="c"></canvas><div id="probe"></div>
 <script>
 "use strict";
 const cv = document.getElementById('c');
 const ctx = cv.getContext('2d');
 const H = 540;
-let W = 960, scale = 1;
+let W = 960, scale = 1, SAL = 0, SAR = 0, portrait = false;
 
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -24,6 +33,9 @@ function resize() {
   cv.height = Math.round(innerHeight * dpr);
   scale = cv.height / H;
   W = cv.width / scale;
+  const pr = document.getElementById('probe');
+  if (pr) { const r = pr.getBoundingClientRect(); SAL = r.width * dpr / scale; SAR = r.height * dpr / scale; }
+  portrait = innerHeight > innerWidth * 1.05;
 }
 addEventListener('resize', resize);
 resize();
@@ -800,7 +812,7 @@ function drawMenu() {
   const bb = BACK_BTN(); ctx.fillStyle = 'rgba(255,255,255,0.9)'; rrect(bb.x, bb.y, bb.w, bb.h, 22); ctx.fill();
   ptext('‹ Zurück', bb.x + bb.w / 2, bb.y + bb.h / 2, 20, '#22305a');
 }
-const BACK_BTN = () => ({ x: 16, y: 16, w: 120, h: 44 });
+const BACK_BTN = () => ({ x: 16 + SAL, y: 16, w: 120, h: 44 });
 const LOAD_BTN = () => ({ x: W / 2 - 180, y: 270, w: 360, h: 72 });
 const NEW_BTN = () => ({ x: W / 2 - 180, y: 362, w: 360, h: 72 });
 const YES_BTN = () => ({ x: W / 2 - 200, y: 330, w: 180, h: 60 });
@@ -853,7 +865,7 @@ function text(s, x, y, size, col, align) {
 
 const MUTE = { r: 26 };
 function drawMute() {
-  const x = W - 44, y = 40;
+  const x = W - 44 - SAR, y = 40;
   ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.beginPath(); ctx.arc(x, y, MUTE.r, 0, 7); ctx.fill();
   ctx.fillStyle = '#2a3a5c';
   ctx.beginPath(); ctx.moveTo(x - 12, y - 6); ctx.lineTo(x - 5, y - 6); ctx.lineTo(x + 3, y - 13); ctx.lineTo(x + 3, y + 13); ctx.lineTo(x - 5, y + 6); ctx.lineTo(x - 12, y + 6); ctx.fill();
@@ -882,8 +894,8 @@ function draw() {
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
   if (state === 'play') {
     if (ch.id === 'familie') {
-      for (let i = 0; i < lives; i++) { const v = ch.lives - lives + i; ctx.save(); ctx.translate(36 + i * 44, 40); ctx.scale(0.5, 0.5); famDragon(false, 0, t * 4 + i, v); ctx.restore(); }
-    } else for (let i = 0; i < ch.lives; i++) drawHeart(34 + i * 40, 36, 1.4, i < lives);
+      for (let i = 0; i < lives; i++) { const v = ch.lives - lives + i; ctx.save(); ctx.translate(36 + SAL + i * 44, 40); ctx.scale(0.5, 0.5); famDragon(false, 0, t * 4 + i, v); ctx.restore(); }
+    } else for (let i = 0; i < ch.lives; i++) drawHeart(34 + SAL + i * 40, 36, 1.4, i < lives);
     drawStar(W / 2 - 70, 38, 16, 0);
     text('' + starCount, W / 2 - 46, 40, 30, '#fff', 'left');
     text(Math.floor(dist / 50) + ' m', W / 2 + 80, 40, 30, '#fff');
@@ -920,7 +932,7 @@ function draw() {
 // ---------- Eingabe ----------
 function press(px, py) {
   const x = px / scale, y = py / scale;
-  if (Math.hypot(x - (W - 44), y - 40) < MUTE.r + 10) {
+  if (Math.hypot(x - (W - 44 - SAR), y - 40) < MUTE.r + 10) {
     muted = !muted; store('nuss_mute', muted ? '1' : '0'); return;
   }
   const inR = r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
@@ -968,8 +980,24 @@ function frame(ts) {
   if (paused) return;
   const dt = last ? Math.min(0.033, (ts - last) / 1000) : 0.016;
   last = ts;
+  if (portrait) { drawRotate(); return; }
   update(dt);
   draw();
+}
+function drawRotate() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#1b2440'; ctx.fillRect(0, 0, cv.width, cv.height);
+  const k = Math.min(cv.width, cv.height) / 400;
+  ctx.setTransform(k, 0, 0, k, cv.width / 2, cv.height / 2);
+  ctx.save(); ctx.rotate(-Math.PI / 2 * (0.5 + 0.5 * Math.sin(t * 2))); t += 0.016;
+  ctx.fillStyle = '#6ec3ff'; rrect(-45, -80, 90, 160, 14); ctx.fill();
+  ctx.fillStyle = '#1b2440'; rrect(-36, -66, 72, 124, 6); ctx.fill();
+  ctx.restore();
+  text('Bitte Handy quer halten', 0, 140, 30, '#ffe14d');
+}
+// Offline-Fähigkeit im Browser (nicht in der Android-App)
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
 }
 reset();
 requestAnimationFrame(frame);

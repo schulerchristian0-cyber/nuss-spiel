@@ -61,6 +61,11 @@ jobs:
           mkdir -p ../site/fdroid
           cp -r repo ../site/fdroid/
           cp site-index.html ../site/index.html
+          mkdir -p ../site/spiel
+          cp ../android/app/src/main/assets/www/index.html ../site/spiel/index.html
+          cp ../pwa/* ../site/spiel/
+          sed -i "s/__V__/${{ github.run_number }}/" ../site/spiel/sw.js
+          ls -la ../site/spiel
           ls -la ../site/fdroid/repo
       - uses: actions/upload-pages-artifact@v3
         with:
