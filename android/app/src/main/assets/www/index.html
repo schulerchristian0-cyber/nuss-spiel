@@ -9,6 +9,15 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Drachen-Flug">
 <meta name="theme-color" content="#6ec3ff">
+<meta name="description" content="Jump-and-Run für Kinder: Biene, Schmetterling, Delfine, Drachen und mehr hüpfen über Förderbänder. Antippen und sofort spielen.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Drachen-Flug – Spiel für Kinder">
+<meta property="og:description" content="Antippen und sofort spielen. 7 Figuren zum Freischalten, ohne Werbung.">
+<meta property="og:url" content="https://schulerchristian0-cyber.github.io/nuss-spiel/">
+<meta property="og:image" content="https://schulerchristian0-cyber.github.io/nuss-spiel/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <style>
@@ -813,6 +822,13 @@ function drawMenu() {
   ptext('‹ Zurück', bb.x + bb.w / 2, bb.y + bb.h / 2, 20, '#22305a');
 }
 const BACK_BTN = () => ({ x: 16 + SAL, y: 16, w: 120, h: 44 });
+const INSTALL_BTN = () => ({ x: W / 2 - 150, y: 478, w: 300, h: 44 });
+let installEvt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
+addEventListener('appinstalled', () => { installEvt = null; });
+const IS_WEB = location.protocol === 'https:' || location.protocol === 'http:';
+const STANDALONE = (window.matchMedia && (matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches)) || navigator.standalone === true;
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const LOAD_BTN = () => ({ x: W / 2 - 180, y: 270, w: 360, h: 72 });
 const NEW_BTN = () => ({ x: W / 2 - 180, y: 362, w: 360, h: 72 });
 const YES_BTN = () => ({ x: W / 2 - 200, y: 330, w: 180, h: 60 });
@@ -834,9 +850,13 @@ function drawTitle() {
   if (saveData) {
     btn(LOAD_BTN(), '▶  Spielstand laden', '#4fd06a', '#ffffff');
     const fr = CHARS.filter(c => isFree(c, saveData.best || 0, saveData.stars || 0)).length;
-    ptext('Rekord ' + (saveData.best || 0) + ' m  ·  ' + (saveData.stars || 0) + ' Sterne  ·  ' + fr + '/' + CHARS.length + ' Figuren', W / 2, 455 + 0, 18, '#ffffff');
+    ptext('Rekord ' + (saveData.best || 0) + ' m  ·  ' + (saveData.stars || 0) + ' Sterne  ·  ' + fr + '/' + CHARS.length + ' Figuren', W / 2, 452, 18, '#ffffff');
   } else btn(LOAD_BTN(), 'Kein Spielstand', 'rgba(255,255,255,0.45)', '#6b7385');
   btn(NEW_BTN(), '★  Neues Spiel', '#ffae1a', '#ffffff');
+  if (IS_WEB && !STANDALONE) {
+    if (installEvt) btn(INSTALL_BTN(), 'App installieren', 'rgba(255,255,255,0.92)', '#22305a', 22);
+    else if (IS_IOS) ptext('Als App: Teilen-Knopf → «Zum Home-Bildschirm»', W / 2, 500, 18, '#ffffff', W - 40);
+  }
 }
 function drawConfirm() {
   ctx.fillStyle = 'rgba(20,30,70,0.6)'; ctx.fillRect(0, 0, W, H);
@@ -937,6 +957,7 @@ function press(px, py) {
   }
   const inR = r => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
   if (state === 'title') {
+    if (installEvt && IS_WEB && !STANDALONE && inR(INSTALL_BTN())) { const ev = installEvt; installEvt = null; try { ev.prompt(); } catch (e) {} return; }
     if (inR(LOAD_BTN()) && saveData) { loadSave(); state = 'menu'; reset(); SND.star(); }
     else if (inR(NEW_BTN())) { if (saveData && (saveData.best || saveData.stars)) state = 'confirm'; else { newGame(); state = 'menu'; reset(); SND.star(); } }
     return;

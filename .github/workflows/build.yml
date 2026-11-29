@@ -60,12 +60,13 @@ jobs:
           rm -f repo.p12
           mkdir -p ../site/fdroid
           cp -r repo ../site/fdroid/
-          cp site-index.html ../site/index.html
+          cp site-index.html ../site/fdroid/index.html
+          cp ../android/app/src/main/assets/www/index.html ../site/index.html
+          cp ../pwa/* ../site/
+          sed -i "s/__V__/${{ github.run_number }}/" ../site/sw.js
           mkdir -p ../site/spiel
-          cp ../android/app/src/main/assets/www/index.html ../site/spiel/index.html
-          cp ../pwa/* ../site/spiel/
-          sed -i "s/__V__/${{ github.run_number }}/" ../site/spiel/sw.js
-          ls -la ../site/spiel
+          printf '<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=../"><a href="../">Drachen-Flug</a>' > ../site/spiel/index.html
+          ls -la ../site
           ls -la ../site/fdroid/repo
       - uses: actions/upload-pages-artifact@v3
         with:
