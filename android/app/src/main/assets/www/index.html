@@ -94,12 +94,12 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 // ---------- Figuren ----------
 const CHARS = [
   { id: 'biene', name: 'Biene', info: ['Summt:', '5 Flügelschläge'], flaps: 5, jv: 1, spd: 1, lives: 3, grav: 1, flapK: 0.75, um: 0, us: 0 },
-  { id: 'schmetterling', name: 'Schmetterling', info: ['Schwebt', 'langsam'], flaps: 3, jv: 0.85, spd: 1, lives: 3, grav: 0.62, um: 30, us: 15 },
-  { id: 'delfin', name: 'Delfine', info: ['Haben', '5 Leben'], flaps: 2, jv: 1, spd: 1, lives: 5, grav: 1, um: 60, us: 40 },
-  { id: 'drache', name: 'Rosa Drache', info: ['Fliegt:', '3 Flügelschläge'], flaps: 3, jv: 1, spd: 1, lives: 3, grav: 1, um: 100, us: 80 },
-  { id: 'schwein', name: 'Schwein', info: ['Schlau: hüpft', 'sehr hoch'], flaps: 1, jv: 1.3, spd: 1, lives: 3, grav: 1, um: 150, us: 130 },
-  { id: 'blume', name: 'Blume', info: ['Schneller als', 'alle anderen'], flaps: 2, jv: 1, spd: 1.25, lives: 3, grav: 1, um: 200, us: 200 },
-  { id: 'familie', name: 'Drachenfamilie', info: ['Schlau, weicht aus', '5 Drachen nacheinander'], flaps: 2, jv: 1, spd: 1, lives: 5, grav: 1, dodge: true, um: 300, us: 300 }
+  { id: 'schmetterling', name: 'Schmetterling', info: ['Schwebt', 'langsam'], flaps: 3, jv: 0.85, spd: 1, lives: 3, grav: 0.62, um: 80, us: 60 },
+  { id: 'delfin', name: 'Delfine', info: ['Haben', '5 Leben'], flaps: 2, jv: 1, spd: 1, lives: 5, grav: 1, um: 150, us: 180 },
+  { id: 'drache', name: 'Rosa Drache', info: ['Fliegt:', '3 Flügelschläge'], flaps: 3, jv: 1, spd: 1, lives: 3, grav: 1, um: 250, us: 400 },
+  { id: 'schwein', name: 'Schwein', info: ['Schlau: hüpft', 'sehr hoch'], flaps: 1, jv: 1.3, spd: 1, lives: 3, grav: 1, um: 350, us: 700 },
+  { id: 'blume', name: 'Blume', info: ['Schneller als', 'alle anderen'], flaps: 2, jv: 1, spd: 1.25, lives: 3, grav: 1, um: 500, us: 1100 },
+  { id: 'familie', name: 'Drachenfamilie', info: ['Schlau, weicht aus', '5 Drachen nacheinander'], flaps: 2, jv: 1, spd: 1, lives: 5, grav: 1, dodge: true, um: 700, us: 1600 }
 ];
 // frei, wenn Distanz-Rekord ODER Sterne gesamt erreicht
 function isFree(c, b, st) { b = b === undefined ? best : b; st = st === undefined ? totalStars : st; return c.um === 0 || b >= c.um || st >= c.us; }
