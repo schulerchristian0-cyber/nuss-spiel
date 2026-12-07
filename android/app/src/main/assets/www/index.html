@@ -50,14 +50,14 @@ addEventListener('resize', resize);
 resize();
 
 // ---------- Speicher ----------
-let best = 0, totalStars = 0, muted = false, saveData = null;
+let best = 0, totalStars = 0, totalM = 0, unlocked = 0, rounds = 0, muted = false, saveData = null;
 try {
   muted = localStorage.getItem('nuss_mute') === '1';
   saveData = JSON.parse(localStorage.getItem('df_save') || 'null');
   if (!saveData) { const ob = +localStorage.getItem('nuss_best') || 0; if (ob > 0) saveData = { best: ob, stars: 0, char: localStorage.getItem('char_id') || 'biene' }; }
 } catch (e) { saveData = null; }
 function writeSave() {
-  saveData = { best, stars: totalStars, char: ch ? ch.id : 'biene' };
+  saveData = { best, stars: totalStars, meters: totalM, unlocked, rounds, char: ch ? ch.id : 'biene' };
   store('df_save', JSON.stringify(saveData));
 }
 function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -94,26 +94,40 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 // ---------- Figuren ----------
 const CHARS = [
   { id: 'biene', name: 'Biene', info: ['Summt:', '5 Flügelschläge'], flaps: 5, jv: 1, spd: 1, lives: 3, grav: 1, flapK: 0.75, um: 0, us: 0 },
-  { id: 'schmetterling', name: 'Schmetterling', info: ['Schwebt', 'langsam'], flaps: 3, jv: 0.85, spd: 1, lives: 3, grav: 0.62, um: 80, us: 60 },
-  { id: 'delfin', name: 'Delfine', info: ['Haben', '5 Leben'], flaps: 2, jv: 1, spd: 1, lives: 5, grav: 1, um: 150, us: 180 },
-  { id: 'drache', name: 'Rosa Drache', info: ['Fliegt:', '3 Flügelschläge'], flaps: 3, jv: 1, spd: 1, lives: 3, grav: 1, um: 250, us: 400 },
-  { id: 'schwein', name: 'Schwein', info: ['Schlau: hüpft', 'sehr hoch'], flaps: 1, jv: 1.3, spd: 1, lives: 3, grav: 1, um: 350, us: 700 },
-  { id: 'blume', name: 'Blume', info: ['Schneller als', 'alle anderen'], flaps: 2, jv: 1, spd: 1.25, lives: 3, grav: 1, um: 500, us: 1100 },
-  { id: 'familie', name: 'Drachenfamilie', info: ['Schlau, weicht aus', '5 Drachen nacheinander'], flaps: 2, jv: 1, spd: 1, lives: 5, grav: 1, dodge: true, um: 700, us: 1600 }
+  { id: 'schmetterling', name: 'Schmetterling', info: ['Schwebt', 'langsam'], flaps: 3, jv: 0.85, spd: 1, lives: 3, grav: 0.62, um: 400, us: 80 },
+  { id: 'delfin', name: 'Delfine', info: ['Haben', '5 Leben'], flaps: 2, jv: 1, spd: 1, lives: 5, grav: 1, um: 1000, us: 200 },
+  { id: 'drache', name: 'Rosa Drache', info: ['Fliegt:', '3 Flügelschläge'], flaps: 3, jv: 1, spd: 1, lives: 3, grav: 1, um: 2000, us: 400 },
+  { id: 'schwein', name: 'Schwein', info: ['Schlau: hüpft', 'sehr hoch'], flaps: 1, jv: 1.3, spd: 1, lives: 3, grav: 1, um: 3500, us: 700 },
+  { id: 'blume', name: 'Blume', info: ['Schneller als', 'alle anderen'], flaps: 2, jv: 1, spd: 1.25, lives: 3, grav: 1, um: 5500, us: 1100 },
+  { id: 'familie', name: 'Drachenfamilie', info: ['Schlau, weicht aus', '5 Drachen nacheinander'], flaps: 2, jv: 1, spd: 1, lives: 5, grav: 1, dodge: true, um: 8000, us: 1600 }
 ];
 // frei, wenn Distanz-Rekord ODER Sterne gesamt erreicht
-function isFree(c, b, st) { b = b === undefined ? best : b; st = st === undefined ? totalStars : st; return c.um === 0 || b >= c.um || st >= c.us; }
-function needText(c) { return [c.um + ' m', 'oder ' + c.us + ' Sterne']; }
-let ch = CHARS[0], newUnlocks = [], runSaved = 0;
+// Figuren werden der Reihe nach frei: Gesamt-Meter ODER Gesamt-Sterne (über alle Runden),
+// höchstens eine pro Runde und frühestens in der 2. Runde seit der letzten Freischaltung.
+const MIN_ROUNDS = 2;
+function isFree(c, u) { return CHARS.indexOf(c) <= (u === undefined ? unlocked : u); }
+function reqMet(c, m, st) { return m >= c.um || st >= c.us; }
+function needText(c) { return [c.um + ' m gesamt', 'oder ' + c.us + ' Sterne']; }
+function savedUnlocked(sd) {
+  if (!sd) return 0;
+  if (sd.unlocked !== undefined) return sd.unlocked;
+  let u = 0; const m = sd.meters !== undefined ? sd.meters : (sd.best || 0);
+  while (CHARS[u + 1] && reqMet(CHARS[u + 1], m, sd.stars || 0)) u++;
+  return u;
+}
+let ch = CHARS[0], newUnlocks = [], runSaved = 0, runSavedM = 0, almost = false;
 function loadSave() {
   best = saveData ? saveData.best || 0 : 0; totalStars = saveData ? saveData.stars || 0 : 0;
+  totalM = saveData ? (saveData.meters !== undefined ? saveData.meters : best) : 0;
+  unlocked = savedUnlocked(saveData); rounds = saveData ? saveData.rounds || 0 : 0;
   const c = saveData && CHARS.find(x => x.id === saveData.char); ch = c && isFree(c) ? c : CHARS[0];
 }
-function newGame() { best = 0; totalStars = 0; ch = CHARS[0]; writeSave(); }
+function newGame() { best = 0; totalStars = 0; totalM = 0; unlocked = 0; rounds = 0; ch = CHARS[0]; writeSave(); }
 // Lauf zwischenspeichern (z. B. App geht in den Hintergrund)
 function commitRun() {
   const m = Math.floor(dist / 50);
   if (m > best) best = m;
+  totalM += m - runSavedM; runSavedM = m;
   totalStars += starCount - runSaved; runSaved = starCount;
   writeSave();
 }
@@ -126,7 +140,7 @@ function level() { return Math.min(1, dist / 15000); }
 
 function reset() {
   belts = []; stars = []; boxes = []; parts = []; crushers = []; clouds = []; warned = {};
-  camX = 0; dist = 0; starCount = 0; runSaved = 0; lives = ch.lives; inv = 0; msg = ''; msgT = 0; shake = 0; jumpBuf = 0; nextCheer = 100;
+  camX = 0; dist = 0; starCount = 0; runSaved = 0; runSavedM = 0; lives = ch.lives; inv = 0; msg = ''; msgT = 0; shake = 0; jumpBuf = 0; nextCheer = 100;
   const b0 = { x: -300, w: 1000, y: 400, s: 50 };
   belts.push(b0); lastBelt = b0;
   nut = { x: 140, y: b0.y - R, vx: 0, vy: 0, ground: b0, jumps: 0, coyote: 0, rot: 0, sq: 1, blink: 0, flap: 0 };
@@ -219,9 +233,14 @@ function hurt() {
 
 function gameOver() {
   state = 'over'; overT = 0; SND.over();
-  const ob = best, os = totalStars;
   commitRun();
-  newUnlocks = CHARS.filter(c => !isFree(c, ob, os) && isFree(c));
+  rounds++; newUnlocks = []; almost = false;
+  const nx = CHARS[unlocked + 1];
+  if (nx && reqMet(nx, totalM, totalStars)) {
+    if (rounds >= MIN_ROUNDS) { unlocked++; rounds = 0; newUnlocks = [nx]; }
+    else almost = true;
+  }
+  writeSave();
 }
 
 function respawn() {
@@ -329,8 +348,8 @@ function update(dt) {
   for (const [at, txt] of [[120, 'Kistentürme!'], [150, 'Achtung: Stampfer!'], [250, 'Achtung: Gewitterwolken!']]) {
     if (mm >= at - 10 && !warned[at]) { warned[at] = 1; say(txt); }
   }
-  for (const c of CHARS) {
-    if (!isFree(c) && isFree(c, Math.max(best, mm), totalStars + starCount - runSaved) && !warned['u' + c.id]) { warned['u' + c.id] = 1; say('Neue Figur: ' + c.name + '!'); SND.cheer(); }
+  { const c = CHARS[unlocked + 1];
+    if (c && rounds + 1 >= MIN_ROUNDS && !warned['u' + c.id] && reqMet(c, totalM + mm - runSavedM, totalStars + starCount - runSaved)) { warned['u' + c.id] = 1; say('Neue Figur: ' + c.name + '!'); SND.cheer(); }
   }
   // Stampfer
   for (const c of crushers) {
@@ -812,12 +831,12 @@ function drawMenu() {
       const ly = r.y + r.h * 0.5 - 6;
       ctx.fillStyle = '#5b6270'; rrect(cx - 14, ly - 4, 28, 22, 4); ctx.fill();
       ctx.strokeStyle = '#5b6270'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(cx, ly - 4, 9, Math.PI, 0); ctx.stroke();
-      const nt = needText(c);
-      ptext('Ab ' + nt[0], cx, r.y + r.h - 34, 15, '#c0392b', r.w - 10);
+      const nt = i === unlocked + 1 ? [totalM + ' / ' + c.um + ' m', 'oder ' + totalStars + ' / ' + c.us + ' Sterne'] : needText(c);
+      ptext((i === unlocked + 1 ? '' : 'Ab ') + nt[0], cx, r.y + r.h - 34, 15, '#c0392b', r.w - 10);
       ptext(nt[1], cx, r.y + r.h - 16, 13, '#c0392b', r.w - 10);
     }
   });
-  text('Rekord: ' + best + ' m    Sterne gesamt: ' + totalStars + '    Figuren: ' + CHARS.filter(c => isFree(c)).length + '/' + CHARS.length, W / 2, H - 28, 22, '#9df29d');
+  text('Geflogen: ' + totalM + ' m    Sterne: ' + totalStars + '    Rekord: ' + best + ' m    Figuren: ' + (unlocked + 1) + '/' + CHARS.length, W / 2, H - 28, 21, '#9df29d');
   const bb = BACK_BTN(); ctx.fillStyle = 'rgba(255,255,255,0.9)'; rrect(bb.x, bb.y, bb.w, bb.h, 22); ctx.fill();
   ptext('‹ Zurück', bb.x + bb.w / 2, bb.y + bb.h / 2, 20, '#22305a');
 }
@@ -843,14 +862,14 @@ function drawTitle() {
   text('Drachen-Flug', W / 2, 80, 76, '#ffe14d');
   const n = CHARS.length, sp = Math.min(110, (W - 80) / n);
   CHARS.forEach((c, i) => {
-    const f = saveData ? isFree(c, saveData.best || 0, saveData.stars || 0) : c.um === 0;
+    const f = isFree(c, savedUnlocked(saveData));
     ctx.save(); ctx.translate(W / 2 + (i - (n - 1) / 2) * sp, 190 + Math.sin(t * 3 + i) * 6); ctx.scale(0.8, 0.8);
     drawPlayer(c, 0, -6, 1, 0, false, f ? 1 : 0.2, 0, f ? t * 6 : 0); ctx.restore();
   });
   if (saveData) {
     btn(LOAD_BTN(), '▶  Spielstand laden', '#4fd06a', '#ffffff');
-    const fr = CHARS.filter(c => isFree(c, saveData.best || 0, saveData.stars || 0)).length;
-    ptext('Rekord ' + (saveData.best || 0) + ' m  ·  ' + (saveData.stars || 0) + ' Sterne  ·  ' + fr + '/' + CHARS.length + ' Figuren', W / 2, 452, 18, '#ffffff');
+    const fr = savedUnlocked(saveData) + 1, sm = saveData.meters !== undefined ? saveData.meters : (saveData.best || 0);
+    ptext(sm + ' m geflogen  ·  ' + (saveData.stars || 0) + ' Sterne  ·  ' + fr + '/' + CHARS.length + ' Figuren', W / 2, 452, 18, '#ffffff');
   } else btn(LOAD_BTN(), 'Kein Spielstand', 'rgba(255,255,255,0.45)', '#6b7385');
   btn(NEW_BTN(), '★  Neues Spiel', '#ffae1a', '#ffffff');
   if (IS_WEB && !STANDALONE) {
@@ -939,7 +958,8 @@ function draw() {
     drawStar(W / 2 - 60, 280, 20, 0); text('× ' + starCount, W / 2 + 10, 282, 40, '#fff');
     text(m >= best && m > 0 ? 'Neuer Rekord!' : 'Rekord: ' + best + ' m', W / 2, 336, 30, '#9df29d');
     if (newUnlocks.length) text('Neu freigeschaltet: ' + newUnlocks.map(c => c.name).join(', ') + '!', W / 2, 374, 26, '#ffe14d');
-    else { const nx = CHARS.find(c => !isFree(c)); if (nx) text('Nächste Figur ' + nx.name + ': ' + nx.um + ' m oder ' + nx.us + ' Sterne (du hast ' + totalStars + ')', W / 2, 374, 20, '#fff'); }
+    else if (almost) text('Fast geschafft: Noch eine Runde für ' + CHARS[unlocked + 1].name + '!', W / 2, 374, 24, '#ffe14d');
+    else { const nx = CHARS[unlocked + 1]; if (nx) text(nx.name + ': ' + totalM + ' / ' + nx.um + ' m  oder  ' + totalStars + ' / ' + nx.us + ' Sterne', W / 2, 374, 22, '#fff'); }
     if (overT > 0.9) {
       const p = 1 + Math.sin(t * 4) * 0.06;
       ctx.save(); ctx.translate(W / 2, 420); ctx.scale(p, p); text('↻  Tippen für nochmal', 0, 0, 38, '#fff'); ctx.restore();
@@ -959,7 +979,7 @@ function press(px, py) {
   if (state === 'title') {
     if (installEvt && IS_WEB && !STANDALONE && inR(INSTALL_BTN())) { const ev = installEvt; installEvt = null; try { ev.prompt(); } catch (e) {} return; }
     if (inR(LOAD_BTN()) && saveData) { loadSave(); state = 'menu'; reset(); SND.star(); }
-    else if (inR(NEW_BTN())) { if (saveData && (saveData.best || saveData.stars)) state = 'confirm'; else { newGame(); state = 'menu'; reset(); SND.star(); } }
+    else if (inR(NEW_BTN())) { if (saveData && (saveData.best || saveData.stars || saveData.meters)) state = 'confirm'; else { newGame(); state = 'menu'; reset(); SND.star(); } }
     return;
   }
   if (state === 'confirm') {
